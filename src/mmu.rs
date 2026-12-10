@@ -147,6 +147,70 @@ pub fn translate(virtual_address: u64) -> Option<u64> {
     }
 }
 
+
+/// Map one 4 KiB page inside the bootstrap RAM window.
+/// This first-stage API deliberately rejects addresses outside the prebuilt L3 table.
+pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, executable: bool) -> bool {
+    if virtual_address % PAGE_SIZE != 0 || physical_address % PAGE_SIZE != 0
+        || physical_address >= (1u64 << 40)
+    { return false; }
+    let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;
+    let l2_index = ((virtual_address >> 21) & 0x1ff) as usize;
+    let l3_index = ((virtual_address >> 12) & 0x1ff) as usize;
+    unsafe {
+        let l1 = core::ptr::addr_of!(L1.0) as *const u64;
+        let l1_desc = core::ptr::read_volatile(l1.add(l1_index));
+        if (l1_desc & 0b11) != TABLE_DESC { return false; }
+        let l2 = (l1_desc & 0x0000_ffff_ffff_f000) as *const u64;
+        let l2_desc = core::ptr::read_volatile(l2.add(l2_index));
+        if (l2_desc & 0b11) != TABLE_DESC { return false; }
+        let l3 = (l2_desc & 0x0000_ffff_ffff_f000) as *mut u64;
+        if l3 != (core::ptr::addr_of!(RAM_L3.0) as *mut u64) { return false; }
+        let mut descriptor = (physical_address & 0x0000_ffff_ffff_f000)
+            | 0b11 | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
+        if !writable { descriptor |= 1 << 7; }
+        if !executable { descriptor |= (1 << 53) | (1 << 54); }
+        core::ptr::write_volatile(l3.add(l3_index), descriptor);
+        invalidate_page(virtual_address);
+    }
+    true
+}
+
+/// Remove one 4 KiB mapping from the bootstrap RAM window.
+pub fn unmap_page(virtual_address: u64) -> bool {
+    if virtual_address % PAGE_SIZE != 0 { return false; }
+    let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;
+    let l2_index = ((virtual_address >> 21) & 0x1ff) as usize;
+    let l3_index = ((virtual_address >> 12) & 0x1ff) as usize;
+    unsafe {
+        let l1 = core::ptr::addr_of!(L1.0) as *const u64;
+        let l1_desc = core::ptr::read_volatile(l1.add(l1_index));
+        if (l1_desc & 0b11) != TABLE_DESC { return false; }
+        let l2 = (l1_desc & 0x0000_ffff_ffff_f000) as *const u64;
+        let l2_desc = core::ptr::read_volatile(l2.add(l2_index));
+        if (l2_desc & 0b11) != TABLE_DESC { return false; }
+        let l3 = (l2_desc & 0x0000_ffff_ffff_f000) as *mut u64;
+        if l3 != (core::ptr::addr_of!(RAM_L3.0) as *mut u64) { return false; }
+        core::ptr::write_volatile(l3.add(l3_index), 0);
+        invalidate_page(virtual_address);
+    }
+    true
+}
+
+fn invalidate_page(virtual_address: u64) {
+    unsafe {
+        let operand = virtual_address >> 12;
+        asm!(
+            "dsb ishst",
+            "tlbi vae1is, {address}",
+            "dsb ish",
+            "isb",
+            address = in(reg) operand,
+            options(nostack),
+        );
+    }
+}
+
 /// Check whether a virtual address resolves to the same physical address.
 pub fn is_identity_mapped(address: u64) -> bool {
     translate(address) == Some(address)
