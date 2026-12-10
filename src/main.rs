@@ -91,8 +91,9 @@ pub extern "C" fn rust_main() -> ! {
                     uart.write_str("Heap zero-size request: rejected\n");
                     uart.write_str("Heap exhaustion: rejected\n");
                     uart.write_str("Heap used: "); uart.write_dec(heap::used()); uart.write_str(" bytes\n");
-                    if unsafe { mmu::enable() } {
+                    if unsafe { mmu::enable() } && mmu::is_enabled() {
                         uart.write_str("MMU: enabled\\n");
+                        uart.write_str("MMU SCTLR_EL1.M: 1\\n");
                         uart.write_str("MMU page size: 4096 bytes\\n");
                         uart.write_str("MMU RAM mapping: 512 MiB\\n");
                         uart.write_str("MMU UART mapping: device memory\\n");
