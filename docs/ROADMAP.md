@@ -17,8 +17,10 @@
 - Preserve the bootloader-provided DTB pointer from x0
 - Validate FDT header and structure bounds without heap allocation
 - Enumerate memory node names on QEMU virt
+- Parse memory reg using inherited address/size cell counts
+- Report and test QEMU RAM base and size
 
-## Milestone 04 — Memory foundations
+## Milestone 05 — Memory foundations
 - Parse the QEMU device tree
 - Physical memory map and page allocator
 - MMU page tables
