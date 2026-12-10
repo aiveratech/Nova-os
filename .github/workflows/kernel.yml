@@ -61,3 +61,6 @@ jobs:
           grep -q "Heap allocator: ready" boot.log
           grep -q "Heap allocation 1:" boot.log
           grep -q "Heap allocation 2:" boot.log
+          grep -q "Heap invalid alignment: rejected" boot.log
+          grep -q "Heap zero-size request: rejected" boot.log
+          grep -q "Heap exhaustion: rejected" boot.log
