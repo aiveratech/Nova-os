@@ -24,6 +24,38 @@ pub unsafe fn init(
     let Some(dtb_end) = dtb_start.checked_add(dtb_size) else { return false; };
     if memory.is_empty() || dtb_size == 0 || dtb_end <= dtb_start { return false; }
 
+    if memory.len() > 8 { return false; }
+    let mut ram_ranges = [Region::default(); 8];
+    for (index, region) in memory.iter().enumerate() {
+        if region.size == 0 || region.base.checked_add(region.size).is_none() { return false; }
+        ram_ranges[index] = *region;
+    }
+    // Sort RAM banks, then merge overlaps so no physical frame can be issued twice.
+    for i in 1..memory.len() {
+        let item = ram_ranges[i];
+        let mut j = i;
+        while j > 0 && ram_ranges[j - 1].base > item.base {
+            ram_ranges[j] = ram_ranges[j - 1];
+            j -= 1;
+        }
+        ram_ranges[j] = item;
+    }
+    let mut merged_count = 0usize;
+    for i in 0..memory.len() {
+        let item = ram_ranges[i];
+        let item_end = item.base + item.size;
+        if merged_count > 0 {
+            let previous = &mut ram_ranges[merged_count - 1];
+            let previous_end = previous.base + previous.size;
+            if item.base <= previous_end {
+                if item_end > previous_end { previous.size = item_end - previous.base; }
+                continue;
+            }
+        }
+        ram_ranges[merged_count] = item;
+        merged_count += 1;
+    }
+
     let mut exclusions = [Region::default(); 18];
     let mut exclusion_count = 0usize;
     if kernel_end > 0 {
@@ -53,7 +85,7 @@ pub unsafe fn init(
     USABLE_COUNT = 0;
     RANGE_INDEX = 0;
     NEXT_FRAME = 0;
-    for ram in memory {
+    for ram in &ram_ranges[..merged_count] {
         let Some(ram_end) = ram.base.checked_add(ram.size) else { return false; };
         if ram.size == 0 { return false; }
         let mut cursor = align_up(ram.base);
