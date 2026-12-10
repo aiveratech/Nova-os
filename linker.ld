@@ -26,7 +26,7 @@ SECTIONS
         __bss_end = .;
     }
 
-    __stack_top = __bss_end + 0x4000;
+    __stack_top = __bss_end + 0x10000;
 
     /DISCARD/ : {
         *(.eh_frame .eh_frame.*)
