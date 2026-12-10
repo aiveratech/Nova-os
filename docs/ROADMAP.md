@@ -8,9 +8,10 @@
 
 ## Milestone 02 — CPU and exception foundations
 - Identify current exception level and execution state
-- Install an exception vector table
-- Add structured panic and fault reporting
-- Document the boot contract
+- Install a 2 KiB-aligned EL1 exception vector table
+- Route exception classes to a fatal diagnostic handler
+- Report ESR_EL1, FAR_EL1 and ELR_EL1 over serial
+- Validate the vector table and boot path in QEMU
 
 ## Milestone 03 — Memory foundations
 - Parse the QEMU device tree
