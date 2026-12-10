@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 mod fdt;
+mod frame;
+unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
 use core::ptr::{read_volatile, write_volatile};
@@ -54,6 +56,25 @@ pub extern "C" fn rust_main() -> ! {
             uart.write_str("\nRAM base: "); uart.write_hex(info.memory_base);
             uart.write_str("\nRAM size: "); uart.write_hex(info.memory_size);
             uart.write_str(" bytes\n");
+            let kernel_reserved_end = core::ptr::addr_of!(__stack_top) as u64;
+            let allocator_ready = unsafe {
+                frame::init(info.memory_base, info.memory_size, kernel_reserved_end, dtb_ptr as u64, info.total_size as u64)
+            };
+            if allocator_ready {
+                uart.write_str("Physical frame allocator: ready\n");
+                uart.write_str("Frame size: 4096 bytes\nAvailable frames: ");
+                uart.write_dec(frame::available_frames() as usize);
+                uart.write_str("\n");
+                for index in 0..3 {
+                    match frame::allocate() {
+                        Some(address) => { uart.write_str("Allocated frame "); uart.write_dec(index + 1); uart.write_str(": "); uart.write_hex(address); uart.write_str("\n"); }
+                        None => uart.write_str("Frame allocation failed\n"),
+                    }
+                }
+                uart.write_str("Frames remaining: "); uart.write_dec(frame::available_frames() as usize); uart.write_str("\n");
+            } else {
+                uart.write_str("Physical frame allocator: initialization failed\n");
+            }
         }
         None => uart.write_str("FDT: unavailable or invalid\n"),
     }
