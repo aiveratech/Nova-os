@@ -51,6 +51,8 @@ jobs:
           grep -q "Exception vector base: VBAR_EL1" boot.log
           grep -q "FDT: valid" boot.log
           grep -q "Memory nodes: 1" boot.log
+          grep -q "Memory ranges: 1" boot.log
+          grep -q "Reserved memory ranges:" boot.log
           grep -q "RAM base: 0x0000000040000000" boot.log
           grep -q "RAM size: 0x0000000020000000" boot.log
           grep -q "Physical frame allocator: ready" boot.log
