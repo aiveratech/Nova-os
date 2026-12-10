@@ -99,7 +99,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 } else if prop_name == b"#size-cells" {
                     if len != 4 { return None; }
                     let n = be32(value, 0)?;
-                    if n == 0 || n > 2 { return None; }
+                    if n > 2 { return None; }
                     nodes[depth - 1].size_cells = n;
                 } else if prop_name == b"reg" && nodes[depth - 1].is_memory {
                     let node = nodes[depth - 1];
