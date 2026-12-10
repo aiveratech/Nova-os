@@ -5,7 +5,7 @@ const FDT_END_NODE: u32 = 2;
 const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 const FDT_END: u32 = 9;
-const MAX_MEMORY_RANGES: usize = 8;
+const MAX_MEMORY_RANGES: usize = 8;\nconst MAX_RESERVED_RANGES: usize = 16;
 
 #[derive(Clone, Copy, Default)]
 pub struct Region { pub base: u64, pub size: u64 }
@@ -16,17 +16,17 @@ struct Node {
     size_cells: u32,
     parent_address_cells: u32,
     parent_size_cells: u32,
-    is_memory: bool,
+    is_memory: bool,\n    is_reserved_parent: bool,\n    is_reserved_region: bool,
 }
 impl Node {
-    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false };
+    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false, is_reserved_parent: false, is_reserved_region: false };
 }
 pub struct Info {
     pub total_size: usize,
     pub version: usize,
     pub memory_nodes: usize,
     pub memory_range_count: usize,
-    pub memory_ranges: [Region; MAX_MEMORY_RANGES],
+    pub memory_ranges: [Region; MAX_MEMORY_RANGES],\n    pub reserved_range_count: usize,\n    pub reserved_ranges: [Region; MAX_RESERVED_RANGES],
     pub memory_base: u64,
     pub memory_size: u64,
 }
@@ -41,6 +41,24 @@ fn cells_to_u64(data: &[u8], cells: u32) -> Option<u64> {
     None
 }
 fn append_memory_regions(value: &[u8], address_cells: u32, size_cells: u32, ranges: &mut [Region; MAX_MEMORY_RANGES], count: &mut usize) -> Option<()> {
+    let address_bytes = (address_cells as usize).checked_mul(4)?;
+    let size_bytes = (size_cells as usize).checked_mul(4)?;
+    let tuple_bytes = address_bytes.checked_add(size_bytes)?;
+    if tuple_bytes == 0 || value.is_empty() || value.len() % tuple_bytes != 0 { return None; }
+    let mut offset = 0usize;
+    while offset < value.len() {
+        if *count == ranges.len() { return None; }
+        let base = cells_to_u64(value.get(offset..)?, address_cells)?;
+        let size = cells_to_u64(value.get(offset.checked_add(address_bytes)?..)?, size_cells)?;
+        if size == 0 || base.checked_add(size).is_none() { return None; }
+        ranges[*count] = Region { base, size };
+        *count += 1;
+        offset = offset.checked_add(tuple_bytes)?;
+    }
+    Some(())
+}
+
+fn append_reserved_regions(value: &[u8], address_cells: u32, size_cells: u32, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<()> {
     let address_bytes = (address_cells as usize).checked_mul(4)?;
     let size_bytes = (size_cells as usize).checked_mul(4)?;
     let tuple_bytes = address_bytes.checked_add(size_bytes)?;
@@ -83,7 +101,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let mut memory_base = 0u64;
     let mut memory_size = 0u64;
     let mut memory_ranges = [Region::default(); MAX_MEMORY_RANGES];
-    let mut memory_range_count = 0usize;
+    let mut memory_range_count = 0usize;\n    let mut reserved_ranges = [Region::default(); MAX_RESERVED_RANGES];\n    let mut reserved_range_count = 0usize;
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
@@ -99,7 +117,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     size_cells: inherited.size_cells,
                     parent_address_cells: inherited.address_cells,
                     parent_size_cells: inherited.size_cells,
-                    is_memory: name == b"memory" || name.starts_with(b"memory@"),
+                    is_memory: name == b"memory" || name.starts_with(b"memory@"),\n                    is_reserved_parent: name == b"reserved-memory",\n                    is_reserved_region: inherited.is_reserved_parent,
                 };
                 if nodes[depth].is_memory { memory_nodes += 1; }
                 cursor = align4(cursor.checked_add(name_len)?.checked_add(1)?)?;
@@ -134,6 +152,9 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                         memory_base = memory_ranges[0].base;
                         memory_size = memory_ranges[0].size;
                     }
+                } else if prop_name == b"reg" && nodes[depth - 1].is_reserved_region {
+                    let node = nodes[depth - 1];
+                    append_reserved_regions(value, node.parent_address_cells, node.parent_size_cells, &mut reserved_ranges, &mut reserved_range_count)?;
                 }
                 cursor = align4(value_end)?;
                 if cursor > structure.len() { return None; }
@@ -141,7 +162,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
             FDT_NOP => {}
             FDT_END => {
                 if depth != 0 || memory_nodes == 0 || memory_size == 0 { return None; }
-                return Some(Info { total_size, version, memory_nodes, memory_range_count, memory_ranges, memory_base, memory_size });
+                return Some(Info { total_size, version, memory_nodes, memory_range_count, memory_ranges, reserved_range_count, reserved_ranges, memory_base, memory_size });
             }
             _ => return None,
         }
