@@ -14,6 +14,11 @@ _start:
     str     xzr, [x0], #8
     b       1b
 2:
+    // QEMU's direct ELF loader does not populate x0 with the DTB address.
+    // The CI harness loads its generated DTB at the virt RAM base.
+    cbnz    x19, 5f
+    ldr     x19, =0x40000000
+5:
     ldr     x2, =BOOT_DTB_PTR
     str     x19, [x2]
     ldr     x0, =__stack_top
