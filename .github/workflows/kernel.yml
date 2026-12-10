@@ -84,3 +84,6 @@ jobs:
           grep -q "MMU L3 pool capacity: passed" boot.log
           grep -q "Dynamic page-backed heap: passed" boot.log
           grep -q "Dynamic heap cross-page allocation: passed" boot.log
+          grep -q "Page heap free: passed" boot.log
+          grep -q "Page heap duplicate-free rejection: passed" boot.log
+          grep -q "Page heap reuse: passed" boot.log
