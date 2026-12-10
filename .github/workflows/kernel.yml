@@ -26,6 +26,9 @@ jobs:
       - name: Build kernel
         run: cargo build --release
 
+      - name: Generate QEMU device tree
+        run: qemu-system-aarch64 -machine virt,dumpdtb=virt.dtb -cpu cortex-a57 -m 512M
+
       - name: QEMU serial boot smoke test
         shell: bash
         run: |
@@ -33,6 +36,7 @@ jobs:
           timeout 8s qemu-system-aarch64 \
             -machine virt -cpu cortex-a57 -m 512M \
             -nographic \
+            -device loader,file=virt.dtb,addr=0x40000000 \
             -kernel target/aarch64-unknown-none/release/nova-kernel \
             > boot.log 2>&1
           status=$?
@@ -42,7 +46,7 @@ jobs:
             exit "$status"
           fi
           cat boot.log
-          grep -q "Milestone 02: exception vectors installed" boot.log
+          grep -q "Milestone 03: device tree discovery" boot.log
           grep -q "CPU exception level: EL1" boot.log
           grep -q "Exception vector base: VBAR_EL1" boot.log
           grep -q "FDT: valid" boot.log
