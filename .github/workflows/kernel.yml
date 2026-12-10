@@ -65,5 +65,6 @@ jobs:
           grep -q "Heap zero-size request: rejected" boot.log
           grep -q "Heap exhaustion: rejected" boot.log
           grep -q "MMU: enabled" boot.log
+          grep -q "MMU SCTLR_EL1.M: 1" boot.log
           grep -q "MMU page size: 4096 bytes" boot.log
           grep -q "MMU UART mapping: device memory" boot.log
