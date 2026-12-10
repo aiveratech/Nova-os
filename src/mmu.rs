@@ -1,8 +1,9 @@
 //! Minimal identity-mapped AArch64 EL1 MMU setup for QEMU virt.
-//! Uses a 39-bit VA space, 4 KiB translation tables and 2 MiB blocks.
+//! Uses a 39-bit VA space, 4 KiB pages and 2 MiB L2 blocks.
 use core::arch::asm;
 
 const ENTRIES: usize = 512;
+const PAGE_SIZE: u64 = 4096;
 const BLOCK_SIZE: u64 = 2 * 1024 * 1024;
 const UART_BASE: u64 = 0x0900_0000;
 const TABLE_DESC: u64 = 0b11;
@@ -18,6 +19,7 @@ struct Table([u64; ENTRIES]);
 static mut L1: Table = Table([0; ENTRIES]);
 static mut DEVICE_L2: Table = Table([0; ENTRIES]);
 static mut RAM_L2: Table = Table([0; ENTRIES]);
+static mut RAM_L3: Table = Table([0; ENTRIES]);
 
 /// Construct identity mappings for QEMU virt and enable EL1 stage-1 translation.
 /// This is an initial board-specific map, not yet a general device-tree mapper.
@@ -25,11 +27,13 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     let l1 = core::ptr::addr_of_mut!(L1.0) as *mut u64;
     let device_l2 = core::ptr::addr_of_mut!(DEVICE_L2.0) as *mut u64;
     let ram_l2 = core::ptr::addr_of_mut!(RAM_L2.0) as *mut u64;
+    let ram_l3 = core::ptr::addr_of_mut!(RAM_L3.0) as *mut u64;
 
     for i in 0..ENTRIES {
         core::ptr::write_volatile(l1.add(i), 0);
         core::ptr::write_volatile(device_l2.add(i), 0);
         core::ptr::write_volatile(ram_l2.add(i), 0);
+        core::ptr::write_volatile(ram_l3.add(i), 0);
     }
 
     if ram_size == 0 || ram_base % BLOCK_SIZE != 0 || ram_size % BLOCK_SIZE != 0 {
@@ -67,6 +71,18 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
         let descriptor = (address & 0x0000_ffff_ffe0_0000)
             | BLOCK_DESC | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
         core::ptr::write_volatile(ram_l2.add(i), descriptor);
+    }
+
+    // Split the first 2 MiB RAM block into 512 independently mapped 4 KiB pages.
+    core::ptr::write_volatile(
+        ram_l2,
+        (ram_l3 as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC,
+    );
+    for page in 0..ENTRIES {
+        let address = ram_base + (page as u64) * PAGE_SIZE;
+        let descriptor = (address & 0x0000_ffff_ffff_f000)
+            | 0b11 | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
+        core::ptr::write_volatile(ram_l3.add(page), descriptor);
     }
 
     // Attr0: Device-nGnRnE (0x00); Attr1: Normal WB/RA/WA (0xFF).
@@ -113,10 +129,21 @@ pub fn translate(virtual_address: u64) -> Option<u64> {
 
         let l2_table = (l1_desc & 0x0000_ffff_ffff_f000) as *const u64;
         let l2_desc = core::ptr::read_volatile(l2_table.add(l2_index));
-        if (l2_desc & 0b11) != BLOCK_DESC { return None; }
-
-        let physical_base = l2_desc & 0x0000_ffff_ffe0_0000;
-        Some(physical_base | (virtual_address & (BLOCK_SIZE - 1)))
+        match l2_desc & 0b11 {
+            BLOCK_DESC => {
+                let physical_base = l2_desc & 0x0000_ffff_ffe0_0000;
+                Some(physical_base | (virtual_address & (BLOCK_SIZE - 1)))
+            }
+            TABLE_DESC => {
+                let l3_table = (l2_desc & 0x0000_ffff_ffff_f000) as *const u64;
+                let l3_index = ((virtual_address >> 12) & 0x1ff) as usize;
+                let l3_desc = core::ptr::read_volatile(l3_table.add(l3_index));
+                if (l3_desc & 0b11) != 0b11 { return None; }
+                let physical_base = l3_desc & 0x0000_ffff_ffff_f000;
+                Some(physical_base | (virtual_address & (PAGE_SIZE - 1)))
+            }
+            _ => None,
+        }
     }
 }
 
