@@ -25,7 +25,7 @@ Expected serial output includes:
 ```
 NOVA OS
 Kernel: AArch64 Rust bootstrap
-Milestone 03: device tree discovery
+Milestone 04: physical RAM discovery
 CPU exception level: EL1
 Exception vector base: VBAR_EL1\nFDT: valid\nMemory nodes: 1
 ```
@@ -35,7 +35,7 @@ This targets QEMU's generic ARM64 `virt` machine only. It is not compatible with
 
 ## Layout
 - `src/boot.S`: AArch64 entry, stack setup and exception vectors
-- `src/main.rs`: Rust kernel, PL011 UART, exception diagnostics and DTB reporting\n- `src/fdt.rs`: bounds-checked FDT scanner
+- `src/main.rs`: Rust kernel, PL011 UART, exception diagnostics and DTB reporting\n- `src/fdt.rs`: bounds-checked FDT scanner and RAM range parser
 - `linker.ld`: kernel memory layout
 - `.github/workflows/kernel.yml`: CI build and boot check
 
