@@ -9,6 +9,7 @@ AI-centered mobile operating-system research project. The kernel is a freestandi
 - PL011 UART serial output on QEMU `virt`
 - EL1 exception vector table (2 KiB aligned)
 - Fatal exception diagnostics for ESR_EL1, FAR_EL1 and ELR_EL1
+- Bootloader DTB pointer capture and allocation-free FDT validation
 - GitHub Actions build and QEMU boot smoke test
 
 ## Build
@@ -24,9 +25,9 @@ Expected serial output includes:
 ```
 NOVA OS
 Kernel: AArch64 Rust bootstrap
-Milestone 02: exception vectors installed
+Milestone 03: device tree discovery
 CPU exception level: EL1
-Exception vector base: VBAR_EL1
+Exception vector base: VBAR_EL1\nFDT: valid\nMemory nodes: 1
 ```
 
 ## Hardware warning
@@ -34,7 +35,7 @@ This targets QEMU's generic ARM64 `virt` machine only. It is not compatible with
 
 ## Layout
 - `src/boot.S`: AArch64 entry, stack setup and exception vectors
-- `src/main.rs`: Rust kernel, PL011 UART and exception diagnostics
+- `src/main.rs`: Rust kernel, PL011 UART, exception diagnostics and DTB reporting\n- `src/fdt.rs`: bounds-checked FDT scanner
 - `linker.ld`: kernel memory layout
 - `.github/workflows/kernel.yml`: CI build and boot check
 
