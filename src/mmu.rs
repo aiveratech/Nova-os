@@ -92,5 +92,16 @@ pub unsafe fn enable() -> bool {
         options(nostack),
     );
 
-    true
+    let sctlr: u64;
+    asm!("mrs {}, SCTLR_EL1", out(reg) sctlr, options(nomem, nostack, preserves_flags));
+    (sctlr & 1) != 0
+}
+
+/// Read the architectural SCTLR_EL1.M bit after activation.
+pub fn is_enabled() -> bool {
+    let sctlr: u64;
+    unsafe {
+        asm!("mrs {}, SCTLR_EL1", out(reg) sctlr, options(nomem, nostack, preserves_flags));
+    }
+    (sctlr & 1) != 0
 }
