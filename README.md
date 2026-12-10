@@ -1,13 +1,14 @@
 # NOVA OS
 
-AI-centered mobile operating-system research project. The first milestone is a freestanding AArch64 Rust kernel booting under QEMU.
+AI-centered mobile operating-system research project. The kernel is a freestanding AArch64 Rust/Assembly prototype.
 
-> Status: experimental bootstrap scaffold. This is not a phone-ready operating system.
+> Status: experimental kernel bootstrap. This is not a phone-ready operating system.
 
-## Milestone 01
-- AArch64 Rust kernel entry point
+## Current milestone
+- AArch64 Rust kernel entry point and stack setup
 - PL011 UART serial output on QEMU `virt`
-- Linker script and reproducible build
+- EL1 exception vector table (2 KiB aligned)
+- Fatal exception diagnostics for ESR_EL1, FAR_EL1 and ELR_EL1
 - GitHub Actions build and QEMU boot smoke test
 
 ## Build
@@ -19,19 +20,21 @@ cargo build --release
 qemu-system-aarch64 -machine virt -cpu cortex-a57 -m 512M -nographic -kernel target/aarch64-unknown-none/release/nova-kernel
 ```
 
-Expected serial output:
+Expected serial output includes:
 ```
 NOVA OS
 Kernel: AArch64 Rust bootstrap
-Milestone 01: first boot
+Milestone 02: exception vectors installed
+CPU exception level: EL1
+Exception vector base: VBAR_EL1
 ```
 
 ## Hardware warning
 This targets QEMU's generic ARM64 `virt` machine only. It is not compatible with the Redmi 14C yet. Do not flash this kernel to a phone. A physical device requires a device-specific boot chain, device tree, vendor drivers, power/clock setup, display, touch, storage and connectivity support.
 
 ## Layout
-- `src/boot.S`: AArch64 entry and stack setup
-- `src/main.rs`: Rust kernel and PL011 UART
+- `src/boot.S`: AArch64 entry, stack setup and exception vectors
+- `src/main.rs`: Rust kernel, PL011 UART and exception diagnostics
 - `linker.ld`: kernel memory layout
 - `.github/workflows/kernel.yml`: CI build and boot check
 
