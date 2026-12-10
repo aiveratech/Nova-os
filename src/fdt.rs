@@ -1,4 +1,4 @@
-//! Minimal, allocation-free Flattened Device Tree header and structure scanner.
+//! Allocation-free, bounds-checked Flattened Device Tree reader.
 const FDT_MAGIC: u32 = 0xd00d_feed;
 const FDT_BEGIN_NODE: u32 = 1;
 const FDT_END_NODE: u32 = 2;
@@ -6,89 +6,120 @@ const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 const FDT_END: u32 = 9;
 
+#[derive(Clone, Copy)]
+struct Node {
+    address_cells: u32,
+    size_cells: u32,
+    parent_address_cells: u32,
+    parent_size_cells: u32,
+    is_memory: bool,
+}
+impl Node {
+    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false };
+}
 pub struct Info {
     pub total_size: usize,
     pub version: usize,
     pub memory_nodes: usize,
+    pub memory_base: u64,
+    pub memory_size: u64,
 }
-
 fn be32(data: &[u8], offset: usize) -> Option<u32> {
-    let bytes = data.get(offset..offset.checked_add(4)?)?;
-    Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    let b = data.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
-
-fn align4(value: usize) -> Option<usize> {
-    value.checked_add(3).map(|v| v & !3)
+fn align4(value: usize) -> Option<usize> { value.checked_add(3).map(|v| v & !3) }
+fn cells_to_u64(data: &[u8], cells: u32) -> Option<u64> {
+    if cells == 1 { return Some(be32(data, 0)? as u64); }
+    if cells == 2 { return Some(((be32(data, 0)? as u64) << 32) | be32(data, 4)? as u64); }
+    None
 }
-
-/// Inspect a bootloader-provided FDT. The caller must provide a readable pointer
-/// to the complete FDT blob; all offsets inside the blob are bounds checked.
+/// Caller guarantees address points to readable bootloader-provided memory.
 pub unsafe fn inspect(address: usize) -> Option<Info> {
-    if address == 0 {
-        return None;
-    }
+    if address == 0 { return None; }
     let header = core::slice::from_raw_parts(address as *const u8, 40);
-    if be32(header, 0)? != FDT_MAGIC {
-        return None;
-    }
-
+    if be32(header, 0)? != FDT_MAGIC { return None; }
     let total_size = be32(header, 4)? as usize;
     let struct_offset = be32(header, 8)? as usize;
-    let version = be32(header, 20)? as usize;
     let strings_offset = be32(header, 12)? as usize;
+    let version = be32(header, 20)? as usize;
     let strings_size = be32(header, 32)? as usize;
     let struct_size = be32(header, 36)? as usize;
-
-    if total_size < 40 || total_size > 16 * 1024 * 1024 {
-        return None;
-    }
+    if total_size < 40 || total_size > 16 * 1024 * 1024 { return None; }
     let blob = core::slice::from_raw_parts(address as *const u8, total_size);
-    let structure_end = struct_offset.checked_add(struct_size)?;
+    let struct_end = struct_offset.checked_add(struct_size)?;
     let strings_end = strings_offset.checked_add(strings_size)?;
-    if struct_offset < 40 || structure_end > total_size || strings_end > total_size {
-        return None;
-    }
-
-    let structure = blob.get(struct_offset..structure_end)?;
+    if struct_offset < 40 || struct_end > total_size || strings_end > total_size { return None; }
+    let structure = blob.get(struct_offset..struct_end)?;
     let strings = blob.get(strings_offset..strings_end)?;
-    let mut cursor = 0usize;
+    let mut nodes = [Node::EMPTY; 64];
     let mut depth = 0usize;
+    let mut cursor = 0usize;
     let mut memory_nodes = 0usize;
-
+    let mut memory_base = 0u64;
+    let mut memory_size = 0u64;
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
         match token {
             FDT_BEGIN_NODE => {
+                if depth >= nodes.len() { return None; }
                 let tail = structure.get(cursor..)?;
                 let name_len = tail.iter().position(|b| *b == 0)?;
                 let name = &tail[..name_len];
-                if name == b"memory" || name.starts_with(b"memory@") {
-                    memory_nodes += 1;
-                }
+                let inherited = if depth == 0 { Node::EMPTY } else { nodes[depth - 1] };
+                nodes[depth] = Node {
+                    address_cells: inherited.address_cells,
+                    size_cells: inherited.size_cells,
+                    parent_address_cells: inherited.address_cells,
+                    parent_size_cells: inherited.size_cells,
+                    is_memory: name == b"memory" || name.starts_with(b"memory@"),
+                };
+                if nodes[depth].is_memory { memory_nodes += 1; }
                 cursor = align4(cursor.checked_add(name_len)?.checked_add(1)?)?;
-                depth = depth.checked_add(1)?;
+                depth += 1;
             }
-            FDT_END_NODE => {
-                if depth == 0 { return None; }
-                depth -= 1;
-            }
+            FDT_END_NODE => { if depth == 0 { return None; } depth -= 1; }
             FDT_PROP => {
+                if depth == 0 { return None; }
                 let len = be32(structure, cursor)? as usize;
                 let name_offset = be32(structure, cursor.checked_add(4)?)? as usize;
                 cursor = cursor.checked_add(8)?;
                 let value_end = cursor.checked_add(len)?;
                 if value_end > structure.len() { return None; }
-                // Validate the property-name offset is inside the strings block.
-                if name_offset >= strings.len() { return None; }
+                let value = structure.get(cursor..value_end)?;
+                let name_tail = strings.get(name_offset..)?;
+                let prop_len = name_tail.iter().position(|b| *b == 0)?;
+                let prop_name = &name_tail[..prop_len];
+                if prop_name == b"#address-cells" {
+                    if len != 4 { return None; }
+                    let n = be32(value, 0)?;
+                    if n == 0 || n > 2 { return None; }
+                    nodes[depth - 1].address_cells = n;
+                } else if prop_name == b"#size-cells" {
+                    if len != 4 { return None; }
+                    let n = be32(value, 0)?;
+                    if n == 0 || n > 2 { return None; }
+                    nodes[depth - 1].size_cells = n;
+                } else if prop_name == b"reg" && nodes[depth - 1].is_memory {
+                    let node = nodes[depth - 1];
+                    let address_bytes = (node.parent_address_cells as usize).checked_mul(4)?;
+                    let size_bytes = (node.parent_size_cells as usize).checked_mul(4)?;
+                    let tuple_bytes = address_bytes.checked_add(size_bytes)?;
+                    if tuple_bytes == 0 || value.len() < tuple_bytes { return None; }
+                    memory_base = cells_to_u64(value, node.parent_address_cells)?;
+                    memory_size = cells_to_u64(value.get(address_bytes..)?, node.parent_size_cells)?;
+                }
                 cursor = align4(value_end)?;
                 if cursor > structure.len() { return None; }
             }
             FDT_NOP => {}
-            FDT_END => return Some(Info { total_size, version, memory_nodes }),
+            FDT_END => {
+                if depth != 0 || memory_nodes == 0 || memory_size == 0 { return None; }
+                return Some(Info { total_size, version, memory_nodes, memory_base, memory_size });
+            }
             _ => return None,
         }
-        if depth > 64 { return None; }
     }
     None
 }
