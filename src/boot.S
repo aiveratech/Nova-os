@@ -14,7 +14,11 @@ _start:
     str     xzr, [x0], #8
     b       1b
 2:
-    // Keep the FDT pointer supplied by the bootloader in x0.
+    // QEMU ELF boot does not pass a DTB pointer in x0. CI loads the DTB
+    // explicitly at this reserved address; real bootloaders keep their x0.
+    cbnz    x19, 5f
+    ldr     x19, =0x44000000
+5:
     ldr     x2, =BOOT_DTB_PTR
     str     x19, [x2]
     ldr     x0, =__stack_top
