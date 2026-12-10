@@ -73,3 +73,6 @@ jobs:
           grep -q "MMU UART mapping: device memory" boot.log
           grep -q "MMU address translation: passed" boot.log
           grep -q "MMU 4 KiB page mapping: passed" boot.log
+          grep -q "MMU map_page: passed" boot.log
+          grep -q "MMU unmap_page: passed" boot.log
+          grep -q "MMU mapping restore: passed" boot.log
