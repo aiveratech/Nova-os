@@ -229,14 +229,14 @@ pub extern "C" fn rust_main() -> ! {
                             }
                             let mut remaining_pool_ok = true;
                             let mut offset = 40 * 1024 * 1024u64;
-                            while offset <= 120 * 1024 * 1024u64 {
+                            while offset <= 134 * 1024 * 1024u64 {
                                 if !mmu::map_page(info.memory_base + offset, info.memory_base + offset, true, true) {
                                     remaining_pool_ok = false;
                                 }
                                 offset += 2 * 1024 * 1024;
                             }
                             let pool_exhaustion_rejected = !mmu::map_page(
-                                info.memory_base + 122 * 1024 * 1024,
+                                info.memory_base + 136 * 1024 * 1024,
                                 info.memory_base + 122 * 1024 * 1024,
                                 true,
                                 true,
