@@ -1,5 +1,6 @@
 #![no_std]
 #![no_main]
+extern crate alloc;
 mod fdt;
 mod frame;
 mod heap;
@@ -243,6 +244,28 @@ pub extern "C" fn rust_main() -> ! {
                                     uart.write_str("Page heap reuse: passed\n");
                                 } else {
                                     uart.write_str("Page heap lifecycle: failed\n");
+                                }
+                                let global_layout = alloc::alloc::Layout::from_size_align(5000, 64).ok();
+                                let global_ptr = global_layout.map(|layout| unsafe { alloc::alloc::alloc(layout) }).unwrap_or(core::ptr::null_mut());
+                                let global_alloc_ok = !global_ptr.is_null() && (global_ptr as usize) % 64 == 0;
+                                if global_alloc_ok {
+                                    unsafe {
+                                        write_volatile(global_ptr as *mut u64, 0x474C_4F42_414C_414C);
+                                        alloc::alloc::dealloc(global_ptr, global_layout.unwrap());
+                                    }
+                                    let reused_global = unsafe { alloc::alloc::alloc(global_layout.unwrap()) };
+                                    let global_reuse_ok = !reused_global.is_null() && reused_global == global_ptr;
+                                    if !reused_global.is_null() {
+                                        unsafe { alloc::alloc::dealloc(reused_global, global_layout.unwrap()); }
+                                    }
+                                    if global_reuse_ok {
+                                        uart.write_str("Rust GlobalAlloc: passed\n");
+                                        uart.write_str("GlobalAlloc deallocation/reuse: passed\n");
+                                    } else {
+                                        uart.write_str("Rust GlobalAlloc: failed\n");
+                                    }
+                                } else {
+                                    uart.write_str("Rust GlobalAlloc: failed\n");
                                 }
                             } else {
                                 uart.write_str("Dynamic page-backed heap: failed\n");
