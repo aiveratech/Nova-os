@@ -72,3 +72,4 @@ jobs:
           grep -q "MMU page size: 4096 bytes" boot.log
           grep -q "MMU UART mapping: device memory" boot.log
           grep -q "MMU address translation: passed" boot.log
+          grep -q "MMU 4 KiB page mapping: passed" boot.log
