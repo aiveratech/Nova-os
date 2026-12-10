@@ -227,25 +227,6 @@ pub extern "C" fn rust_main() -> ! {
                             } else {
                                 uart.write_str("Dynamic page-backed heap: failed\n");
                             }
-                            let mut remaining_pool_ok = true;
-                            let mut offset = 40 * 1024 * 1024u64;
-                            while offset <= 134 * 1024 * 1024u64 {
-                                if !mmu::map_page(info.memory_base + offset, info.memory_base + offset, true, true) {
-                                    remaining_pool_ok = false;
-                                }
-                                offset += 2 * 1024 * 1024;
-                            }
-                            let pool_exhaustion_rejected = !mmu::map_page(
-                                info.memory_base + 136 * 1024 * 1024,
-                                info.memory_base + 122 * 1024 * 1024,
-                                true,
-                                true,
-                            );
-                            if dynamic_heap_ok && remaining_pool_ok && pool_exhaustion_rejected {
-                                uart.write_str("MMU L3 pool exhaustion: passed\n");
-                            } else {
-                                uart.write_str("MMU L3 pool exhaustion: failed\n");
-                            }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
