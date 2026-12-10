@@ -4,8 +4,6 @@ use core::arch::asm;
 
 const ENTRIES: usize = 512;
 const BLOCK_SIZE: u64 = 2 * 1024 * 1024;
-const RAM_BASE: u64 = 0x4000_0000;
-const RAM_SIZE: u64 = 512 * 1024 * 1024;
 const UART_BASE: u64 = 0x0900_0000;
 const TABLE_DESC: u64 = 0b11;
 const BLOCK_DESC: u64 = 0b01;
@@ -23,7 +21,7 @@ static mut RAM_L2: Table = Table([0; ENTRIES]);
 
 /// Construct identity mappings for QEMU virt and enable EL1 stage-1 translation.
 /// This is an initial board-specific map, not yet a general device-tree mapper.
-pub unsafe fn enable() -> bool {
+pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     let l1 = core::ptr::addr_of_mut!(L1.0) as *mut u64;
     let device_l2 = core::ptr::addr_of_mut!(DEVICE_L2.0) as *mut u64;
     let ram_l2 = core::ptr::addr_of_mut!(RAM_L2.0) as *mut u64;
@@ -34,9 +32,14 @@ pub unsafe fn enable() -> bool {
         core::ptr::write_volatile(ram_l2.add(i), 0);
     }
 
+    if ram_size == 0 || ram_base % BLOCK_SIZE != 0 || ram_size % BLOCK_SIZE != 0 {
+        return false;
+    }
+    let Some(ram_end) = ram_base.checked_add(ram_size) else { return false; };
     let device_l1_index = ((UART_BASE >> 30) & 0x1ff) as usize;
-    let ram_l1_index = ((RAM_BASE >> 30) & 0x1ff) as usize;
-    if device_l1_index == ram_l1_index {
+    let ram_l1_index = ((ram_base >> 30) & 0x1ff) as usize;
+    let end_l1_index = (((ram_end - 1) >> 30) & 0x1ff) as usize;
+    if device_l1_index == ram_l1_index || ram_l1_index != end_l1_index {
         return false;
     }
 
@@ -55,12 +58,12 @@ pub unsafe fn enable() -> bool {
         | BLOCK_DESC | (ATTR_DEVICE << 2) | ACCESS_FLAG;
     core::ptr::write_volatile(device_l2.add(device_index), device_descriptor);
 
-    let ram_blocks = (RAM_SIZE / BLOCK_SIZE) as usize;
+    let ram_blocks = (ram_size / BLOCK_SIZE) as usize;
     if ram_blocks > ENTRIES {
         return false;
     }
     for i in 0..ram_blocks {
-        let address = RAM_BASE + (i as u64) * BLOCK_SIZE;
+        let address = ram_base + (i as u64) * BLOCK_SIZE;
         let descriptor = (address & 0x0000_ffff_ffe0_0000)
             | BLOCK_DESC | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
         core::ptr::write_volatile(ram_l2.add(i), descriptor);
