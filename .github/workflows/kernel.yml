@@ -81,3 +81,4 @@ jobs:
           grep -q "MMU dynamic map/unmap: passed" boot.log
           grep -q "Frame allocator + MMU: passed" boot.log
           grep -q "Mapped frame memory read/write: passed" boot.log
+          grep -q "MMU L3 pool exhaustion: passed" boot.log
