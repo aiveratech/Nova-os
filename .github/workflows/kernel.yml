@@ -60,6 +60,7 @@ jobs:
           grep -q "Allocated frame 1:" boot.log
           grep -q "Allocated frame 2:" boot.log
           grep -q "Allocated frame 3:" boot.log
+          grep -q "Frame free/reuse: passed" boot.log
           grep -q "Heap allocator: ready" boot.log
           grep -q "Heap allocation 1:" boot.log
           grep -q "Heap allocation 2:" boot.log
@@ -70,3 +71,4 @@ jobs:
           grep -q "MMU SCTLR_EL1.M: 1" boot.log
           grep -q "MMU page size: 4096 bytes" boot.log
           grep -q "MMU UART mapping: device memory" boot.log
+          grep -q "MMU address translation: passed" boot.log
