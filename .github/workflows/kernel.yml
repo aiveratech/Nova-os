@@ -76,3 +76,5 @@ jobs:
           grep -q "MMU map_page: passed" boot.log
           grep -q "MMU unmap_page: passed" boot.log
           grep -q "MMU mapping restore: passed" boot.log
+          grep -q "MMU dynamic L3 split: passed" boot.log
+          grep -q "MMU dynamic map/unmap: passed" boot.log
