@@ -77,6 +77,13 @@ pub fn init_paged(base: usize, size: usize) -> bool {
     { return false; }
     PAGED_NEXT.store(0, Ordering::Release);
     PAGED_MAPPED.store(0, Ordering::Release);
+    unsafe {
+        for index in 0..PAGE_HEAP_PAGES {
+            PAGE_FRAMES[index] = 0;
+            PAGE_ALLOCATED[index] = false;
+            PAGE_RUN_LENGTH[index] = 0;
+        }
+    }
     PAGED_BASE.store(base, Ordering::Release);
     true
 }
@@ -105,7 +112,11 @@ pub fn allocate_paged(size: usize, align: usize) -> *mut u8 {
             let _ = crate::frame::free(frame_address);
             return core::ptr::null_mut();
         }
-        unsafe { core::ptr::write_bytes(virtual_address as *mut u8, 0, PAGE_SIZE); }
+        unsafe {
+            core::ptr::write_bytes(virtual_address as *mut u8, 0, PAGE_SIZE);
+            PAGE_FRAMES[mapped] = frame_address;
+            PAGE_ALLOCATED[mapped] = true;
+        }
         mapped += 1;
         PAGED_MAPPED.store(mapped, Ordering::Release);
     }
