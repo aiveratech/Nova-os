@@ -114,10 +114,13 @@ pub extern "C" fn rust_main() -> ! {
                         if mmu::is_identity_mapped(info.memory_base)
                             && mmu::is_identity_mapped(0x0900_0000)
                             && mmu::translate(info.memory_base + 0x1234) == Some(info.memory_base + 0x1234)
+                            && mmu::translate(info.memory_base + 0x001F_F000) == Some(info.memory_base + 0x001F_F000)
                         {
                             uart.write_str("MMU address translation: passed\n");
+                            uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
+                            uart.write_str("MMU 4 KiB page mapping: failed\n");
                         }
                     } else {
                         uart.write_str("MMU: initialization failed\n");
