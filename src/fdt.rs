@@ -83,7 +83,7 @@ fn append_regions(
             return None;
         }
         let base = cells_to_u64(value.get(offset..)?, address_cells)?;
-        let size = cells_to_u64(value.get(offset.checked_add(address_bytes..)?, size_cells)?;
+        let size = cells_to_u64(value.get(offset.checked_add(address_bytes)?..)?, size_cells)?;
         if size == 0 || base.checked_add(size).is_none() {
             return None;
         }
