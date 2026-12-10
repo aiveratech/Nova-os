@@ -133,6 +133,20 @@ pub extern "C" fn rust_main() -> ! {
                             } else {
                                 uart.write_str("MMU map/unmap: failed\n");
                             }
+                            let dynamic_va = info.memory_base + 0x0030_0000;
+                            let dynamic_pa = info.memory_base + 0x0050_0000;
+                            let dynamic_map = mmu::map_page(dynamic_va, dynamic_pa, true, false);
+                            let dynamic_ok = dynamic_map && mmu::translate(dynamic_va) == Some(dynamic_pa);
+                            let dynamic_unmap = mmu::unmap_page(dynamic_va);
+                            let dynamic_unmap_ok = dynamic_unmap && mmu::translate(dynamic_va).is_none();
+                            let dynamic_restore = mmu::map_page(dynamic_va, dynamic_va, true, true);
+                            let dynamic_restore_ok = dynamic_restore && mmu::translate(dynamic_va) == Some(dynamic_va);
+                            if dynamic_ok && dynamic_unmap_ok && dynamic_restore_ok {
+                                uart.write_str("MMU dynamic L3 split: passed\n");
+                                uart.write_str("MMU dynamic map/unmap: passed\n");
+                            } else {
+                                uart.write_str("MMU dynamic L3 split: failed\n");
+                            }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
