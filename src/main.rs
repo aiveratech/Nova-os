@@ -7,6 +7,10 @@ use core::ptr::{read_volatile, write_volatile};
 
 global_asm!(include_str!("boot.S"));
 
+unsafe extern "C" {
+    fn install_exception_vectors();
+}
+
 const PL011_BASE: usize = 0x0900_0000;
 const UART_DR: usize = PL011_BASE;
 const UART_FR: usize = PL011_BASE + 0x18;
@@ -32,6 +36,14 @@ impl Uart {
             self.write_byte(byte);
         }
     }
+
+    fn write_hex(&mut self, value: u64) {
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        self.write_str("0x");
+        for shift in (0..16).rev() {
+            self.write_byte(HEX[((value >> (shift * 4)) & 0xF) as usize]);
+        }
+    }
 }
 
 #[no_mangle]
@@ -39,17 +51,34 @@ pub extern "C" fn rust_main() -> ! {
     let mut uart = Uart;
     uart.write_str("\nNOVA OS\n");
     uart.write_str("Kernel: AArch64 Rust bootstrap\n");
-    uart.write_str("Milestone 01: first boot\n");
+    uart.write_str("Milestone 02: exception vectors installed\n");
 
     let current_el: u64;
     unsafe {
         core::arch::asm!("mrs {}, CurrentEL", out(reg) current_el, options(nomem, nostack));
+        install_exception_vectors();
     }
     let el = (current_el >> 2) & 0b11;
     uart.write_str("CPU exception level: EL");
     uart.write_byte(b'0' + el as u8);
-    uart.write_str("\n");
+    uart.write_str("\nException vector base: VBAR_EL1\n");
 
+    loop {
+        unsafe { core::arch::asm!("wfe", options(nomem, nostack)); }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn exception_rust_handler(esr: u64, far: u64, elr: u64) -> ! {
+    let mut uart = Uart;
+    uart.write_str("\nNOVA OS EXCEPTION\n");
+    uart.write_str("ESR_EL1: ");
+    uart.write_hex(esr);
+    uart.write_str("\nFAR_EL1: ");
+    uart.write_hex(far);
+    uart.write_str("\nELR_EL1: ");
+    uart.write_hex(elr);
+    uart.write_str("\nSystem halted.\n");
     loop {
         unsafe { core::arch::asm!("wfe", options(nomem, nostack)); }
     }
