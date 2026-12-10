@@ -127,13 +127,13 @@ pub extern "C" fn rust_main() -> ! {
                             let restore_ok = restored && mmu::translate(test_va) == Some(test_va);
                             let bad_alignment = !mmu::map_page(test_va + 1, test_pa, true, true);
                             if map_ok && unmap_ok && restore_ok && bad_alignment {
-                                uart.write_str("MMU map_page: passed\\n");
-                                uart.write_str("MMU unmap_page: passed\\n");
-                                uart.write_str("MMU mapping restore: passed\\n");
+                                uart.write_str("MMU map_page: passed\n");
+                                uart.write_str("MMU unmap_page: passed\n");
+                                uart.write_str("MMU mapping restore: passed\n");
                             } else {
-                                uart.write_str("MMU map/unmap: failed\\n");
+                                uart.write_str("MMU map/unmap: failed\n");
                             }
-                            uart.write_str("MMU 4 KiB page mapping: passed\\n");
+                            uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
