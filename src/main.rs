@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+mod fdt;
+
 use core::arch::global_asm;
 use core::panic::PanicInfo;
 use core::ptr::{read_volatile, write_volatile};
@@ -10,6 +12,9 @@ global_asm!(include_str!("boot.S"));
 unsafe extern "C" {
     fn install_exception_vectors();
 }
+
+#[no_mangle]
+static mut BOOT_DTB_PTR: u64 = 0;
 
 const PL011_BASE: usize = 0x0900_0000;
 const UART_DR: usize = PL011_BASE;
@@ -44,6 +49,24 @@ impl Uart {
             self.write_byte(HEX[((value >> (shift * 4)) & 0xF) as usize]);
         }
     }
+
+    fn write_dec(&mut self, mut value: usize) {
+        let mut digits = [0u8; 20];
+        let mut len = 0;
+        if value == 0 {
+            self.write_byte(b'0');
+            return;
+        }
+        while value > 0 {
+            digits[len] = b'0' + (value % 10) as u8;
+            value /= 10;
+            len += 1;
+        }
+        while len > 0 {
+            len -= 1;
+            self.write_byte(digits[len]);
+        }
+    }
 }
 
 #[no_mangle]
@@ -51,7 +74,7 @@ pub extern "C" fn rust_main() -> ! {
     let mut uart = Uart;
     uart.write_str("\nNOVA OS\n");
     uart.write_str("Kernel: AArch64 Rust bootstrap\n");
-    uart.write_str("Milestone 02: exception vectors installed\n");
+    uart.write_str("Milestone 03: device tree discovery\n");
 
     let current_el: u64;
     unsafe {
@@ -63,6 +86,24 @@ pub extern "C" fn rust_main() -> ! {
     uart.write_byte(b'0' + el as u8);
     uart.write_str("\nException vector base: VBAR_EL1\n");
 
+    let dtb_ptr = unsafe { read_volatile(core::ptr::addr_of!(BOOT_DTB_PTR)) as usize };
+    uart.write_str("DTB pointer: ");
+    uart.write_hex(dtb_ptr as u64);
+    uart.write_str("\n");
+
+    match unsafe { fdt::inspect(dtb_ptr) } {
+        Some(info) => {
+            uart.write_str("FDT: valid\nFDT total size: ");
+            uart.write_dec(info.total_size);
+            uart.write_str(" bytes\nFDT version: ");
+            uart.write_dec(info.version);
+            uart.write_str("\nMemory nodes: ");
+            uart.write_dec(info.memory_nodes);
+            uart.write_str("\n");
+        }
+        None => uart.write_str("FDT: unavailable or invalid\n"),
+    }
+
     loop {
         unsafe { core::arch::asm!("wfe", options(nomem, nostack)); }
     }
@@ -71,8 +112,7 @@ pub extern "C" fn rust_main() -> ! {
 #[no_mangle]
 pub extern "C" fn exception_rust_handler(esr: u64, far: u64, elr: u64) -> ! {
     let mut uart = Uart;
-    uart.write_str("\nNOVA OS EXCEPTION\n");
-    uart.write_str("ESR_EL1: ");
+    uart.write_str("\nNOVA OS EXCEPTION\nESR_EL1: ");
     uart.write_hex(esr);
     uart.write_str("\nFAR_EL1: ");
     uart.write_hex(far);
