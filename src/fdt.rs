@@ -6,15 +6,6 @@ const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 const FDT_END: u32 = 9;
 
-pub const MAX_MEMORY_RANGES: usize = 8;
-pub const MAX_RESERVED_RANGES: usize = 16;
-
-#[derive(Clone, Copy, Default)]
-pub struct Region {
-    pub base: u64,
-    pub size: u64,
-}
-
 #[derive(Clone, Copy)]
 struct Node {
     address_cells: u32,
@@ -22,78 +13,27 @@ struct Node {
     parent_address_cells: u32,
     parent_size_cells: u32,
     is_memory: bool,
-    is_reserved_parent: bool,
-    is_reserved_region: bool,
 }
 impl Node {
-    const EMPTY: Self = Self {
-        address_cells: 2,
-        size_cells: 1,
-        parent_address_cells: 2,
-        parent_size_cells: 1,
-        is_memory: false,
-        is_reserved_parent: false,
-        is_reserved_region: false,
-    };
+    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false };
 }
-
 pub struct Info {
     pub total_size: usize,
     pub version: usize,
     pub memory_nodes: usize,
-    pub memory_range_count: usize,
-    pub memory_ranges: [Region; MAX_MEMORY_RANGES],
-    pub reserved_range_count: usize,
-    pub reserved_ranges: [Region; MAX_RESERVED_RANGES],
-    // Compatibility fields: first discovered RAM range.
     pub memory_base: u64,
     pub memory_size: u64,
 }
-
 fn be32(data: &[u8], offset: usize) -> Option<u32> {
     let b = data.get(offset..offset.checked_add(4)?)?;
     Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
-fn align4(value: usize) -> Option<usize> {
-    value.checked_add(3).map(|v| v & !3)
-}
+fn align4(value: usize) -> Option<usize> { value.checked_add(3).map(|v| v & !3) }
 fn cells_to_u64(data: &[u8], cells: u32) -> Option<u64> {
-    match cells {
-        1 => Some(be32(data, 0)? as u64),
-        2 => Some(((be32(data, 0)? as u64) << 32) | be32(data, 4)? as u64),
-        _ => None,
-    }
+    if cells == 1 { return Some(be32(data, 0)? as u64); }
+    if cells == 2 { return Some(((be32(data, 0)? as u64) << 32) | be32(data, 4)? as u64); }
+    None
 }
-fn append_regions(
-    value: &[u8],
-    address_cells: u32,
-    size_cells: u32,
-    output: &mut [Region],
-    count: &mut usize,
-) -> Option<()> {
-    let address_bytes = (address_cells as usize).checked_mul(4)?;
-    let size_bytes = (size_cells as usize).checked_mul(4)?;
-    let tuple_bytes = address_bytes.checked_add(size_bytes)?;
-    if tuple_bytes == 0 || value.len() % tuple_bytes != 0 {
-        return None;
-    }
-    let mut offset = 0usize;
-    while offset < value.len() {
-        if *count >= output.len() {
-            return None;
-        }
-        let base = cells_to_u64(value.get(offset..)?, address_cells)?;
-        let size = cells_to_u64(value.get(offset.checked_add(address_bytes)?..)?, size_cells)?;
-        if size == 0 || base.checked_add(size).is_none() {
-            return None;
-        }
-        output[*count] = Region { base, size };
-        *count += 1;
-        offset = offset.checked_add(tuple_bytes)?;
-    }
-    Some(())
-}
-
 /// Caller guarantees address points to readable bootloader-provided memory.
 pub unsafe fn inspect(address: usize) -> Option<Info> {
     if address == 0 { return None; }
@@ -112,16 +52,12 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     if struct_offset < 40 || struct_end > total_size || strings_end > total_size { return None; }
     let structure = blob.get(struct_offset..struct_end)?;
     let strings = blob.get(strings_offset..strings_end)?;
-
     let mut nodes = [Node::EMPTY; 64];
     let mut depth = 0usize;
     let mut cursor = 0usize;
     let mut memory_nodes = 0usize;
-    let mut memory_ranges = [Region::default(); MAX_MEMORY_RANGES];
-    let mut memory_range_count = 0usize;
-    let mut reserved_ranges = [Region::default(); MAX_RESERVED_RANGES];
-    let mut reserved_range_count = 0usize;
-
+    let mut memory_base = 0u64;
+    let mut memory_size = 0u64;
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
@@ -132,25 +68,18 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 let name_len = tail.iter().position(|b| *b == 0)?;
                 let name = &tail[..name_len];
                 let inherited = if depth == 0 { Node::EMPTY } else { nodes[depth - 1] };
-                let is_memory = name == b"memory" || name.starts_with(b"memory@");
-                let is_reserved_parent = name == b"reserved-memory";
                 nodes[depth] = Node {
                     address_cells: inherited.address_cells,
                     size_cells: inherited.size_cells,
                     parent_address_cells: inherited.address_cells,
                     parent_size_cells: inherited.size_cells,
-                    is_memory,
-                    is_reserved_parent,
-                    is_reserved_region: inherited.is_reserved_parent,
+                    is_memory: name == b"memory" || name.starts_with(b"memory@"),
                 };
-                if is_memory { memory_nodes += 1; }
+                if nodes[depth].is_memory { memory_nodes += 1; }
                 cursor = align4(cursor.checked_add(name_len)?.checked_add(1)?)?;
                 depth += 1;
             }
-            FDT_END_NODE => {
-                if depth == 0 { return None; }
-                depth -= 1;
-            }
+            FDT_END_NODE => { if depth == 0 { return None; } depth -= 1; }
             FDT_PROP => {
                 if depth == 0 { return None; }
                 let len = be32(structure, cursor)? as usize;
@@ -162,11 +91,10 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 let name_tail = strings.get(name_offset..)?;
                 let prop_len = name_tail.iter().position(|b| *b == 0)?;
                 let prop_name = &name_tail[..prop_len];
-
                 if prop_name == b"#address-cells" {
                     if len != 4 { return None; }
                     let n = be32(value, 0)?;
-                    if n > 2 { return None; }
+                    if n > 4 { return None; }
                     nodes[depth - 1].address_cells = n;
                 } else if prop_name == b"#size-cells" {
                     if len != 4 { return None; }
@@ -175,43 +103,20 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     nodes[depth - 1].size_cells = n;
                 } else if prop_name == b"reg" && nodes[depth - 1].is_memory {
                     let node = nodes[depth - 1];
-                    append_regions(
-                        value,
-                        node.parent_address_cells,
-                        node.parent_size_cells,
-                        &mut memory_ranges,
-                        &mut memory_range_count,
-                    )?;
-                } else if prop_name == b"reg" && nodes[depth - 1].is_reserved_region {
-                    let node = nodes[depth - 1];
-                    append_regions(
-                        value,
-                        node.parent_address_cells,
-                        node.parent_size_cells,
-                        &mut reserved_ranges,
-                        &mut reserved_range_count,
-                    )?;
+                    let address_bytes = (node.parent_address_cells as usize).checked_mul(4)?;
+                    let size_bytes = (node.parent_size_cells as usize).checked_mul(4)?;
+                    let tuple_bytes = address_bytes.checked_add(size_bytes)?;
+                    if tuple_bytes == 0 || value.len() < tuple_bytes { return None; }
+                    memory_base = cells_to_u64(value, node.parent_address_cells)?;
+                    memory_size = cells_to_u64(value.get(address_bytes..)?, node.parent_size_cells)?;
                 }
-
                 cursor = align4(value_end)?;
                 if cursor > structure.len() { return None; }
             }
             FDT_NOP => {}
             FDT_END => {
-                if depth != 0 || memory_nodes == 0 || memory_range_count == 0 {
-                    return None;
-                }
-                return Some(Info {
-                    total_size,
-                    version,
-                    memory_nodes,
-                    memory_range_count,
-                    memory_base: memory_ranges[0].base,
-                    memory_size: memory_ranges[0].size,
-                    memory_ranges,
-                    reserved_range_count,
-                    reserved_ranges,
-                });
+                if depth != 0 || memory_nodes == 0 || memory_size == 0 { return None; }
+                return Some(Info { total_size, version, memory_nodes, memory_base, memory_size });
             }
             _ => return None,
         }
