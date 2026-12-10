@@ -87,3 +87,5 @@ jobs:
           grep -q "Page heap free: passed" boot.log
           grep -q "Page heap duplicate-free rejection: passed" boot.log
           grep -q "Page heap reuse: passed" boot.log
+          grep -q "Rust GlobalAlloc: passed" boot.log
+          grep -q "GlobalAlloc deallocation/reuse: passed" boot.log
