@@ -69,18 +69,29 @@ pub extern "C" fn rust_main() -> ! {
                 uart.write_str("Frame size: 4096 bytes\nAvailable frames: ");
                 uart.write_dec(frame::available_frames() as usize);
                 uart.write_str("\n");
+                let mut first_allocated_frame = None;
                 for index in 0..3 {
                     match frame::allocate() {
-                        Some(address) => { uart.write_str("Allocated frame "); uart.write_dec(index + 1); uart.write_str(": "); uart.write_hex(address); uart.write_str("\n"); }
+                        Some(address) => { if index == 0 { first_allocated_frame = Some(address); } uart.write_str("Allocated frame "); uart.write_dec(index + 1); uart.write_str(": "); uart.write_hex(address); uart.write_str("\n"); }
                         None => uart.write_str("Frame allocation failed\n"),
                     }
+                }
+                let unissued_rejected = match first_allocated_frame {
+                    Some(first) => !frame::free(first + 3 * 4096),
+                    None => false,
+                };
+                if unissued_rejected {
+                    uart.write_str("Frame unissued-free rejection: passed\n");
+                } else {
+                    uart.write_str("Frame unissued-free rejection: failed\n");
                 }
                 uart.write_str("Frames remaining: "); uart.write_dec(frame::available_frames() as usize); uart.write_str("\n");
                 match frame::allocate() {
                     Some(released_frame) => {
                         let released = frame::free(released_frame);
+                        let duplicate_release = frame::free(released_frame);
                         let reused_frame = frame::allocate();
-                        if released && reused_frame == Some(released_frame) {
+                        if released && !duplicate_release && reused_frame == Some(released_frame) {
                             uart.write_str("Frame free/reuse: passed\n");
                         } else {
                             uart.write_str("Frame free/reuse: failed\n");
