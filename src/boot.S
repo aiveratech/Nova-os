@@ -14,9 +14,69 @@ _start:
 2:
     ldr     x0, =__stack_top
     mov     sp, x0
+    bl      install_exception_vectors
     bl      rust_main
 
 3:
     wfe
     b       3b
 .size _start, . - _start
+
+// Install the EL1 exception vector table.
+.section .text, "ax"
+.global install_exception_vectors
+.type install_exception_vectors, %function
+install_exception_vectors:
+    adrp    x0, exception_vectors
+    add     x0, x0, :lo12:exception_vectors
+    msr     VBAR_EL1, x0
+    isb
+    ret
+.size install_exception_vectors, . - install_exception_vectors
+
+// AArch64 vector table: 16 entries, each 128 bytes, 2 KiB aligned.
+// All exception classes enter a common fatal diagnostic path for now.
+.balign 2048
+.global exception_vectors
+exception_vectors:
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+.balign 128
+    b exception_vector_entry
+
+exception_vector_entry:
+    mrs     x0, ESR_EL1
+    mrs     x1, FAR_EL1
+    mrs     x2, ELR_EL1
+    bl      exception_rust_handler
+4:
+    wfe
+    b       4b
