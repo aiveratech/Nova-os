@@ -78,3 +78,5 @@ jobs:
           grep -q "MMU mapping restore: passed" boot.log
           grep -q "MMU dynamic L3 split: passed" boot.log
           grep -q "MMU dynamic map/unmap: passed" boot.log
+          grep -q "Frame allocator + MMU: passed" boot.log
+          grep -q "Mapped frame memory read/write: passed" boot.log
