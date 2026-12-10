@@ -92,16 +92,16 @@ pub extern "C" fn rust_main() -> ! {
                     uart.write_str("Heap exhaustion: rejected\n");
                     uart.write_str("Heap used: "); uart.write_dec(heap::used()); uart.write_str(" bytes\n");
                     if unsafe { mmu::enable(info.memory_base, info.memory_size) } && mmu::is_enabled() {
-                        uart.write_str("MMU: enabled\\n");
-                        uart.write_str("MMU SCTLR_EL1.M: 1\\n");
-                        uart.write_str("MMU page size: 4096 bytes\\n");
-                        uart.write_str("MMU RAM mapping bytes: "); uart.write_dec(info.memory_size as usize); uart.write_str("\\n");
-                        uart.write_str("MMU UART mapping: device memory\\n");
+                        uart.write_str("MMU: enabled\n");
+                        uart.write_str("MMU SCTLR_EL1.M: 1\n");
+                        uart.write_str("MMU page size: 4096 bytes\n");
+                        uart.write_str("MMU RAM mapping bytes: "); uart.write_dec(info.memory_size as usize); uart.write_str("\n");
+                        uart.write_str("MMU UART mapping: device memory\n");
                     } else {
-                        uart.write_str("MMU: initialization failed\\n");
+                        uart.write_str("MMU: initialization failed\n");
                     }
                 } else {
-                    uart.write_str("Heap allocator: failed\\n");
+                    uart.write_str("Heap allocator: failed\n");
                 }
             } else {
                 uart.write_str("Physical frame allocator: initialization failed\n");
