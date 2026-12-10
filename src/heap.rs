@@ -211,3 +211,32 @@ pub fn free_pages(pointer: *mut u8, count: usize) -> bool {
     unsafe { PAGE_RUN_LENGTH[first] = 0; }
     true
 }
+
+
+/// First-stage global allocator: each allocation owns a whole-page run.
+/// This favors correctness and simple reclamation over small-object density;
+/// slab classes will replace this backend once the kernel's object model grows.
+pub struct KernelGlobalAllocator;
+
+unsafe impl core::alloc::GlobalAlloc for KernelGlobalAllocator {
+    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
+        if layout.size() == 0 || layout.align() > PAGE_SIZE { return core::ptr::null_mut(); }
+        let rounded = match layout.size().checked_add(PAGE_SIZE - 1) {
+            Some(value) => value / PAGE_SIZE,
+            None => return core::ptr::null_mut(),
+        };
+        allocate_pages(rounded)
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: core::alloc::Layout) {
+        if pointer.is_null() || layout.size() == 0 || layout.align() > PAGE_SIZE { return; }
+        let count = match layout.size().checked_add(PAGE_SIZE - 1) {
+            Some(value) => value / PAGE_SIZE,
+            None => return,
+        };
+        let _ = free_pages(pointer, count);
+    }
+}
+
+#[global_allocator]
+static GLOBAL_ALLOCATOR: KernelGlobalAllocator = KernelGlobalAllocator;
