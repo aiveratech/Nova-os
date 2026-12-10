@@ -190,28 +190,22 @@ pub extern "C" fn rust_main() -> ! {
                             }
                             let mut pool_fill_ok = true;
                             let mut pool_offset = 10 * 1024 * 1024u64;
-                            while pool_offset <= 116 * 1024 * 1024u64 {
+                            while pool_offset <= 34 * 1024 * 1024u64 {
                                 if !mmu::map_page(info.memory_base + pool_offset, info.memory_base + pool_offset, true, true) {
                                     pool_fill_ok = false;
                                 }
                                 pool_offset += 2 * 1024 * 1024;
                             }
-                            let pool_exhaustion_rejected = !mmu::map_page(
-                                info.memory_base + 118 * 1024 * 1024,
-                                info.memory_base + 36 * 1024 * 1024,
-                                true,
-                                true,
-                            );
                             let existing_table_still_works = mmu::map_page(
                                 info.memory_base + 10 * 1024 * 1024,
                                 info.memory_base + 10 * 1024 * 1024,
                                 true,
                                 true,
                             );
-                            if pool_fill_ok && pool_exhaustion_rejected && existing_table_still_works {
-                                uart.write_str("MMU L3 pool exhaustion: passed\n");
+                            if pool_fill_ok && existing_table_still_works {
+                                uart.write_str("MMU L3 pool capacity: passed\n");
                             } else {
-                                uart.write_str("MMU L3 pool exhaustion: failed\n");
+                                uart.write_str("MMU L3 pool capacity: failed\n");
                             }
                             let heap_window_ready = heap_window.map(|r| heap::init_paged(r.base as usize, r.size as usize)).unwrap_or(false);
                             let dynamic_heap_ptr = if heap_window_ready { heap::allocate_paged(5000, 64) } else { core::ptr::null_mut() };
@@ -232,6 +226,25 @@ pub extern "C" fn rust_main() -> ! {
                                 uart.write_str("\n");
                             } else {
                                 uart.write_str("Dynamic page-backed heap: failed\n");
+                            }
+                            let mut remaining_pool_ok = true;
+                            let mut offset = 40 * 1024 * 1024u64;
+                            while offset <= 120 * 1024 * 1024u64 {
+                                if !mmu::map_page(info.memory_base + offset, info.memory_base + offset, true, true) {
+                                    remaining_pool_ok = false;
+                                }
+                                offset += 2 * 1024 * 1024;
+                            }
+                            let pool_exhaustion_rejected = !mmu::map_page(
+                                info.memory_base + 122 * 1024 * 1024,
+                                info.memory_base + 122 * 1024 * 1024,
+                                true,
+                                true,
+                            );
+                            if dynamic_heap_ok && remaining_pool_ok && pool_exhaustion_rejected {
+                                uart.write_str("MMU L3 pool exhaustion: passed\n");
+                            } else {
+                                uart.write_str("MMU L3 pool exhaustion: failed\n");
                             }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
