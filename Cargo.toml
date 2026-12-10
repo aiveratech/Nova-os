@@ -1,0 +1,15 @@
+[package]
+name = "nova-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "NOVA OS experimental AArch64 kernel bootstrap"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
