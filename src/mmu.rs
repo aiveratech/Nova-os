@@ -18,7 +18,7 @@ const INNER_SHAREABLE: u64 = 0b11 << 8;
 struct Table([u64; ENTRIES]);
 
 const EMPTY_TABLE: Table = Table([0; ENTRIES]);
-const L3_TABLE_COUNT: usize = 16;
+const L3_TABLE_COUNT: usize = 32;
 
 static mut L1: Table = EMPTY_TABLE;
 static mut DEVICE_L2: Table = EMPTY_TABLE;
