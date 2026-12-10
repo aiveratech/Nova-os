@@ -55,6 +55,8 @@ pub extern "C" fn rust_main() -> ! {
             uart.write_str("FDT: valid\nFDT total size: "); uart.write_dec(info.total_size);
             uart.write_str(" bytes\nFDT version: "); uart.write_dec(info.version);
             uart.write_str("\nMemory nodes: "); uart.write_dec(info.memory_nodes);
+            uart.write_str("\nMemory ranges: "); uart.write_dec(info.memory_range_count);
+            uart.write_str("\nReserved memory ranges: "); uart.write_dec(info.reserved_range_count);
             uart.write_str("\nRAM base: "); uart.write_hex(info.memory_base);
             uart.write_str("\nRAM size: "); uart.write_hex(info.memory_size);
             uart.write_str(" bytes\n");
