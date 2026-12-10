@@ -40,6 +40,24 @@ fn cells_to_u64(data: &[u8], cells: u32) -> Option<u64> {
     if cells == 2 { return Some(((be32(data, 0)? as u64) << 32) | be32(data, 4)? as u64); }
     None
 }
+fn append_memory_regions(value: &[u8], address_cells: u32, size_cells: u32, ranges: &mut [Region; MAX_MEMORY_RANGES], count: &mut usize) -> Option<()> {
+    let address_bytes = (address_cells as usize).checked_mul(4)?;
+    let size_bytes = (size_cells as usize).checked_mul(4)?;
+    let tuple_bytes = address_bytes.checked_add(size_bytes)?;
+    if tuple_bytes == 0 || value.is_empty() || value.len() % tuple_bytes != 0 { return None; }
+    let mut offset = 0usize;
+    while offset < value.len() {
+        if *count == ranges.len() { return None; }
+        let base = cells_to_u64(value.get(offset..)?, address_cells)?;
+        let size = cells_to_u64(value.get(offset.checked_add(address_bytes)?..)?, size_cells)?;
+        if size == 0 || base.checked_add(size).is_none() { return None; }
+        ranges[*count] = Region { base, size };
+        *count += 1;
+        offset = offset.checked_add(tuple_bytes)?;
+    }
+    Some(())
+}
+
 /// Caller guarantees address points to readable bootloader-provided memory.
 pub unsafe fn inspect(address: usize) -> Option<Info> {
     if address == 0 { return None; }
@@ -123,7 +141,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
             FDT_NOP => {}
             FDT_END => {
                 if depth != 0 || memory_nodes == 0 || memory_size == 0 { return None; }
-                return Some(Info { total_size, version, memory_nodes, memory_base, memory_size });
+                return Some(Info { total_size, version, memory_nodes, memory_range_count, memory_ranges, memory_base, memory_size });
             }
             _ => return None,
         }
