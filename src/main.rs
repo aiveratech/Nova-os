@@ -184,6 +184,31 @@ pub extern "C" fn rust_main() -> ! {
                             } else {
                                 uart.write_str("Frame allocator + MMU: failed\n");
                             }
+                            let mut pool_fill_ok = true;
+                            let mut pool_offset = 10 * 1024 * 1024u64;
+                            while pool_offset <= 34 * 1024 * 1024u64 {
+                                if !mmu::map_page(info.memory_base + pool_offset, info.memory_base + pool_offset, true, true) {
+                                    pool_fill_ok = false;
+                                }
+                                pool_offset += 2 * 1024 * 1024;
+                            }
+                            let pool_exhaustion_rejected = !mmu::map_page(
+                                info.memory_base + 36 * 1024 * 1024,
+                                info.memory_base + 36 * 1024 * 1024,
+                                true,
+                                true,
+                            );
+                            let existing_table_still_works = mmu::map_page(
+                                info.memory_base + 10 * 1024 * 1024,
+                                info.memory_base + 10 * 1024 * 1024,
+                                true,
+                                true,
+                            );
+                            if pool_fill_ok && pool_exhaustion_rejected && existing_table_still_works {
+                                uart.write_str("MMU L3 pool exhaustion: passed\n");
+                            } else {
+                                uart.write_str("MMU L3 pool exhaustion: failed\n");
+                            }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
