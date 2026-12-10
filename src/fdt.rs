@@ -5,6 +5,10 @@ const FDT_END_NODE: u32 = 2;
 const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 const FDT_END: u32 = 9;
+const MAX_MEMORY_RANGES: usize = 8;
+
+#[derive(Clone, Copy, Default)]
+pub struct Region { pub base: u64, pub size: u64 }
 
 #[derive(Clone, Copy)]
 struct Node {
@@ -21,6 +25,8 @@ pub struct Info {
     pub total_size: usize,
     pub version: usize,
     pub memory_nodes: usize,
+    pub memory_range_count: usize,
+    pub memory_ranges: [Region; MAX_MEMORY_RANGES],
     pub memory_base: u64,
     pub memory_size: u64,
 }
@@ -58,6 +64,8 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let mut memory_nodes = 0usize;
     let mut memory_base = 0u64;
     let mut memory_size = 0u64;
+    let mut memory_ranges = [Region::default(); MAX_MEMORY_RANGES];
+    let mut memory_range_count = 0usize;
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
@@ -103,12 +111,11 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     nodes[depth - 1].size_cells = n;
                 } else if prop_name == b"reg" && nodes[depth - 1].is_memory {
                     let node = nodes[depth - 1];
-                    let address_bytes = (node.parent_address_cells as usize).checked_mul(4)?;
-                    let size_bytes = (node.parent_size_cells as usize).checked_mul(4)?;
-                    let tuple_bytes = address_bytes.checked_add(size_bytes)?;
-                    if tuple_bytes == 0 || value.len() < tuple_bytes { return None; }
-                    memory_base = cells_to_u64(value, node.parent_address_cells)?;
-                    memory_size = cells_to_u64(value.get(address_bytes..)?, node.parent_size_cells)?;
+                    append_memory_regions(value, node.parent_address_cells, node.parent_size_cells, &mut memory_ranges, &mut memory_range_count)?;
+                    if memory_range_count > 0 {
+                        memory_base = memory_ranges[0].base;
+                        memory_size = memory_ranges[0].size;
+                    }
                 }
                 cursor = align4(value_end)?;
                 if cursor > structure.len() { return None; }
