@@ -53,3 +53,8 @@ jobs:
           grep -q "Memory nodes: 1" boot.log
           grep -q "RAM base: 0x0000000040000000" boot.log
           grep -q "RAM size: 0x0000000020000000" boot.log
+          grep -q "Physical frame allocator: ready" boot.log
+          grep -q "Frame size: 4096 bytes" boot.log
+          grep -q "Allocated frame 1:" boot.log
+          grep -q "Allocated frame 2:" boot.log
+          grep -q "Allocated frame 3:" boot.log
