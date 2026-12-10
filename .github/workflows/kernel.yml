@@ -45,3 +45,5 @@ jobs:
           grep -q "Milestone 02: exception vectors installed" boot.log
           grep -q "CPU exception level: EL1" boot.log
           grep -q "Exception vector base: VBAR_EL1" boot.log
+          grep -q "FDT: valid" boot.log
+          grep -q "Memory nodes: 1" boot.log
