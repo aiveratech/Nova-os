@@ -24,6 +24,12 @@ _start:
     ldr     x0, =__stack_top
     mov     sp, x0
     bl      install_exception_vectors
+    // Permit compiler-generated FP/Advanced SIMD instructions at EL1.
+    mrs     x0, CPACR_EL1
+    mov     x1, #(3 << 20)
+    orr     x0, x0, x1
+    msr     CPACR_EL1, x0
+    isb
     bl      rust_main
 
 3:
