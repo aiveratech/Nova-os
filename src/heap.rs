@@ -116,3 +116,87 @@ pub fn allocate_paged(size: usize, align: usize) -> *mut u8 {
 pub const fn paged_capacity() -> usize { PAGED_HEAP_SIZE }
 pub fn paged_used() -> usize { PAGED_NEXT.load(Ordering::Acquire) }
 pub fn paged_mapped_pages() -> usize { PAGED_MAPPED.load(Ordering::Acquire) }
+
+const PAGE_HEAP_PAGES: usize = PAGED_HEAP_SIZE / PAGE_SIZE;
+static mut PAGE_FRAMES: [u64; PAGE_HEAP_PAGES] = [0; PAGE_HEAP_PAGES];
+static mut PAGE_ALLOCATED: [bool; PAGE_HEAP_PAGES] = [false; PAGE_HEAP_PAGES];
+static mut PAGE_RUN_LENGTH: [usize; PAGE_HEAP_PAGES] = [0; PAGE_HEAP_PAGES];
+
+/// Allocate a contiguous virtual run of whole pages, backed by individual frames.
+pub fn allocate_pages(count: usize) -> *mut u8 {
+    if count == 0 || count > PAGE_HEAP_PAGES { return core::ptr::null_mut(); }
+    let _guard = lock_paged();
+    let base = PAGED_BASE.load(Ordering::Acquire);
+    if base == 0 { return core::ptr::null_mut(); }
+    let mut start = None;
+    let mut run = 0usize;
+    for index in 0..PAGE_HEAP_PAGES {
+        let occupied = unsafe { PAGE_ALLOCATED[index] };
+        if occupied { run = 0; } else {
+            run += 1;
+            if run == count { start = Some(index + 1 - count); break; }
+        }
+    }
+    let Some(first) = start else { return core::ptr::null_mut(); };
+    let mut mapped = 0usize;
+    while mapped < count {
+        let Some(frame) = crate::frame::allocate() else { break; };
+        let va = base + (first + mapped) * PAGE_SIZE;
+        if !crate::mmu::map_page(va as u64, frame, true, false) {
+            let _ = crate::frame::free(frame);
+            break;
+        }
+        unsafe {
+            PAGE_FRAMES[first + mapped] = frame;
+            PAGE_ALLOCATED[first + mapped] = true;
+            core::ptr::write_bytes(va as *mut u8, 0, PAGE_SIZE);
+        }
+        mapped += 1;
+    }
+    if mapped != count {
+        while mapped > 0 {
+            mapped -= 1;
+            let va = base + (first + mapped) * PAGE_SIZE;
+            let frame = unsafe { PAGE_FRAMES[first + mapped] };
+            let _ = crate::mmu::map_page(va as u64, va as u64, true, true);
+            let _ = crate::frame::free(frame);
+            unsafe {
+                PAGE_FRAMES[first + mapped] = 0;
+                PAGE_ALLOCATED[first + mapped] = false;
+            }
+        }
+        return core::ptr::null_mut();
+    }
+    unsafe { PAGE_RUN_LENGTH[first] = count; }
+    (base + first * PAGE_SIZE) as *mut u8
+}
+
+/// Free exactly the whole-page allocation returned by allocate_pages.
+/// Invalid, partial, and duplicate frees are rejected without changing state.
+pub fn free_pages(pointer: *mut u8, count: usize) -> bool {
+    if pointer.is_null() || count == 0 || (pointer as usize) % PAGE_SIZE != 0 { return false; }
+    let _guard = lock_paged();
+    let base = PAGED_BASE.load(Ordering::Acquire);
+    let address = pointer as usize;
+    let Some(end) = base.checked_add(PAGED_HEAP_SIZE) else { return false; };
+    if address < base || address >= end { return false; }
+    let first = (address - base) / PAGE_SIZE;
+    if first.checked_add(count).map_or(true, |last| last > PAGE_HEAP_PAGES) { return false; }
+    if unsafe { PAGE_RUN_LENGTH[first] != count } { return false; }
+    for index in first..first + count {
+        if !unsafe { PAGE_ALLOCATED[index] } || unsafe { PAGE_FRAMES[index] == 0 } { return false; }
+    }
+    // Validate the complete run before mutating any mapping.
+    for index in first..first + count {
+        let va = base + index * PAGE_SIZE;
+        let frame = unsafe { PAGE_FRAMES[index] };
+        if !crate::mmu::map_page(va as u64, va as u64, true, true) { return false; }
+        if !crate::frame::free(frame) { return false; }
+        unsafe {
+            PAGE_FRAMES[index] = 0;
+            PAGE_ALLOCATED[index] = false;
+        }
+    }
+    unsafe { PAGE_RUN_LENGTH[first] = 0; }
+    true
+}
