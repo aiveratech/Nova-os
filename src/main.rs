@@ -61,8 +61,12 @@ pub extern "C" fn rust_main() -> ! {
             uart.write_str("\nRAM size: "); uart.write_hex(info.memory_size);
             uart.write_str(" bytes\n");
             let kernel_reserved_end = core::ptr::addr_of!(__stack_top) as u64;
+            const PAGED_HEAP_SIZE: u64 = 16 * 1024 * 1024;
+            let heap_window = if info.memory_size > PAGED_HEAP_SIZE {
+                Some(fdt::Region { base: info.memory_base + info.memory_size - PAGED_HEAP_SIZE, size: PAGED_HEAP_SIZE })
+            } else { None };
             let allocator_ready = unsafe {
-                frame::init(&info.memory_ranges[..info.memory_range_count], &info.reserved_ranges[..info.reserved_range_count], kernel_reserved_end, dtb_ptr as u64, info.total_size as u64)
+                frame::init(&info.memory_ranges[..info.memory_range_count], &info.reserved_ranges[..info.reserved_range_count], kernel_reserved_end, dtb_ptr as u64, info.total_size as u64, heap_window)
             };
             if allocator_ready {
                 uart.write_str("Physical frame allocator: ready\n");
@@ -208,6 +212,26 @@ pub extern "C" fn rust_main() -> ! {
                                 uart.write_str("MMU L3 pool exhaustion: passed\n");
                             } else {
                                 uart.write_str("MMU L3 pool exhaustion: failed\n");
+                            }
+                            let heap_window_ready = heap_window.map(|r| heap::init_paged(r.base as usize, r.size as usize)).unwrap_or(false);
+                            let dynamic_heap_ptr = if heap_window_ready { heap::allocate_paged(5000, 64) } else { core::ptr::null_mut() };
+                            let dynamic_heap_ok = !dynamic_heap_ptr.is_null()
+                                && (dynamic_heap_ptr as usize) % 64 == 0
+                                && heap::paged_used() >= 5000
+                                && heap::paged_mapped_pages() >= 2;
+                            if dynamic_heap_ok {
+                                unsafe {
+                                    write_volatile(dynamic_heap_ptr as *mut u64, 0x4E4F_5641_4845_4150);
+                                    let last = dynamic_heap_ptr.add(4992);
+                                    write_volatile(last as *mut u64, 0x5041_4745_424F_554E);
+                                }
+                                uart.write_str("Dynamic page-backed heap: passed\n");
+                                uart.write_str("Dynamic heap cross-page allocation: passed\n");
+                                uart.write_str("Dynamic heap mapped pages: ");
+                                uart.write_dec(heap::paged_mapped_pages());
+                                uart.write_str("\n");
+                            } else {
+                                uart.write_str("Dynamic page-backed heap: failed\n");
                             }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
