@@ -62,7 +62,7 @@ pub extern "C" fn rust_main() -> ! {
             uart.write_str(" bytes\n");
             let kernel_reserved_end = core::ptr::addr_of!(__stack_top) as u64;
             let allocator_ready = unsafe {
-                frame::init(info.memory_base, info.memory_size, kernel_reserved_end, dtb_ptr as u64, info.total_size as u64)
+                frame::init(&info.memory_ranges[..info.memory_range_count], &info.reserved_ranges[..info.reserved_range_count], kernel_reserved_end, dtb_ptr as u64, info.total_size as u64)
             };
             if allocator_ready {
                 uart.write_str("Physical frame allocator: ready\n");
