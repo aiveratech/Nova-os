@@ -3,6 +3,7 @@
 mod fdt;
 mod frame;
 mod heap;
+mod mmu;
 unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
@@ -90,6 +91,14 @@ pub extern "C" fn rust_main() -> ! {
                     uart.write_str("Heap zero-size request: rejected\n");
                     uart.write_str("Heap exhaustion: rejected\n");
                     uart.write_str("Heap used: "); uart.write_dec(heap::used()); uart.write_str(" bytes\n");
+                    if unsafe { mmu::enable() } {
+                        uart.write_str("MMU: enabled\\n");
+                        uart.write_str("MMU page size: 4096 bytes\\n");
+                        uart.write_str("MMU RAM mapping: 512 MiB\\n");
+                        uart.write_str("MMU UART mapping: device memory\\n");
+                    } else {
+                        uart.write_str("MMU: initialization failed\\n");
+                    }
                 } else {
                     uart.write_str("Heap allocator: failed\\n");
                 }
