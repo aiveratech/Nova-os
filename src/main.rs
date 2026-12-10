@@ -147,6 +147,32 @@ pub extern "C" fn rust_main() -> ! {
                             } else {
                                 uart.write_str("MMU dynamic L3 split: failed\n");
                             }
+                            let frame_test_va = info.memory_base + 0x0070_0000;
+                            let frame_test = frame::allocate();
+                            let mut frame_map_ok = false;
+                            if let Some(physical_frame) = frame_test {
+                                let mapped_frame = mmu::map_page(frame_test_va, physical_frame, true, false);
+                                if mapped_frame && mmu::translate(frame_test_va) == Some(physical_frame) {
+                                    unsafe {
+                                        write_volatile(frame_test_va as *mut u64, 0x4E4F_5641_4F53_2026);
+                                    }
+                                    let observed = unsafe { read_volatile(physical_frame as *const u64) };
+                                    let restored = mmu::map_page(frame_test_va, frame_test_va, true, true);
+                                    frame_map_ok = observed == 0x4E4F_5641_4F53_2026
+                                        && restored
+                                        && mmu::translate(frame_test_va) == Some(frame_test_va)
+                                        && frame::free(physical_frame);
+                                } else {
+                                    let _ = mmu::map_page(frame_test_va, frame_test_va, true, true);
+                                    let _ = frame::free(physical_frame);
+                                }
+                            }
+                            if frame_map_ok {
+                                uart.write_str("Frame allocator + MMU: passed\n");
+                                uart.write_str("Mapped frame memory read/write: passed\n");
+                            } else {
+                                uart.write_str("Frame allocator + MMU: failed\n");
+                            }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
