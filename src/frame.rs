@@ -26,6 +26,7 @@ pub unsafe fn init(
     kernel_end: u64,
     dtb_start: u64,
     dtb_size: u64,
+    extra_reserved: Option<Region>,
 ) -> bool {
     let Some(dtb_end) = dtb_start.checked_add(dtb_size) else { return false; };
     if memory.is_empty() || dtb_size == 0 || dtb_end <= dtb_start { return false; }
@@ -74,6 +75,12 @@ pub unsafe fn init(
         if region.size == 0 || region.base.checked_add(region.size).is_none() { return false; }
         if exclusion_count == exclusions.len() { return false; }
         exclusions[exclusion_count] = *region;
+        exclusion_count += 1;
+    }
+    if let Some(region) = extra_reserved {
+        if region.size == 0 || region.base.checked_add(region.size).is_none() { return false; }
+        if exclusion_count == exclusions.len() { return false; }
+        exclusions[exclusion_count] = region;
         exclusion_count += 1;
     }
 
