@@ -2,7 +2,7 @@
 use crate::fdt::Region;
 
 const FRAME_SIZE: u64 = 4096;
-const MAX_USABLE_RANGES: usize = 26;
+const MAX_USABLE_RANGES: usize = 152;
 
 #[derive(Clone, Copy, Default)]
 struct Span { start: u64, end: u64 }
