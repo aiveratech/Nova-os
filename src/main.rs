@@ -76,6 +76,18 @@ pub extern "C" fn rust_main() -> ! {
                     }
                 }
                 uart.write_str("Frames remaining: "); uart.write_dec(frame::available_frames() as usize); uart.write_str("\n");
+                match frame::allocate() {
+                    Some(released_frame) => {
+                        let released = frame::free(released_frame);
+                        let reused_frame = frame::allocate();
+                        if released && reused_frame == Some(released_frame) {
+                            uart.write_str("Frame free/reuse: passed\n");
+                        } else {
+                            uart.write_str("Frame free/reuse: failed\n");
+                        }
+                    }
+                    None => uart.write_str("Frame free/reuse: skipped\n"),
+                }
                 let h1 = heap::allocate(128, 16);
                 let h2 = heap::allocate(256, 64);
                 let invalid_align = heap::allocate(16, 3);
