@@ -9,7 +9,7 @@ AI-centered mobile operating-system research project. The kernel is a freestandi
 - PL011 UART serial output on QEMU `virt`
 - EL1 exception vector table (2 KiB aligned)
 - Fatal exception diagnostics for ESR_EL1, FAR_EL1 and ELR_EL1
-- Bootloader DTB pointer capture and allocation-free FDT validation
+- Bootloader DTB pointer capture and allocation-free FDT validation\n- QEMU CI explicitly loads its generated DTB at the documented test RAM address
 - GitHub Actions build and QEMU boot smoke test
 
 ## Build
