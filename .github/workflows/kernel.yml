@@ -42,4 +42,6 @@ jobs:
             exit "$status"
           fi
           cat boot.log
-          grep -q "Milestone 01: first boot" boot.log
+          grep -q "Milestone 02: exception vectors installed" boot.log
+          grep -q "CPU exception level: EL1" boot.log
+          grep -q "Exception vector base: VBAR_EL1" boot.log
