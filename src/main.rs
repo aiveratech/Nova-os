@@ -41,6 +41,15 @@ pub extern "C" fn rust_main() -> ! {
     uart.write_str("Kernel: AArch64 Rust bootstrap\n");
     uart.write_str("Milestone 01: first boot\n");
 
+    let current_el: u64;
+    unsafe {
+        core::arch::asm!("mrs {}, CurrentEL", out(reg) current_el, options(nomem, nostack));
+    }
+    let el = (current_el >> 2) & 0b11;
+    uart.write_str("CPU exception level: EL");
+    uart.write_byte(b'0' + el as u8);
+    uart.write_str("\n");
+
     loop {
         unsafe { core::arch::asm!("wfe", options(nomem, nostack)); }
     }
