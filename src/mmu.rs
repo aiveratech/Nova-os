@@ -100,6 +100,31 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     (sctlr & 1) != 0
 }
 
+
+/// Resolve a virtual address through the active bootstrap tables.
+/// The current mapper uses 2 MiB L2 block descriptors only.
+pub fn translate(virtual_address: u64) -> Option<u64> {
+    let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;
+    let l2_index = ((virtual_address >> 21) & 0x1ff) as usize;
+    unsafe {
+        let l1 = core::ptr::addr_of!(L1.0) as *const u64;
+        let l1_desc = core::ptr::read_volatile(l1.add(l1_index));
+        if (l1_desc & 0b11) != TABLE_DESC { return None; }
+
+        let l2_table = (l1_desc & 0x0000_ffff_ffff_f000) as *const u64;
+        let l2_desc = core::ptr::read_volatile(l2_table.add(l2_index));
+        if (l2_desc & 0b11) != BLOCK_DESC { return None; }
+
+        let physical_base = l2_desc & 0x0000_ffff_ffe0_0000;
+        Some(physical_base | (virtual_address & (BLOCK_SIZE - 1)))
+    }
+}
+
+/// Check whether a virtual address resolves to the same physical address.
+pub fn is_identity_mapped(address: u64) -> bool {
+    translate(address) == Some(address)
+}
+
 /// Read the architectural SCTLR_EL1.M bit after activation.
 pub fn is_enabled() -> bool {
     let sctlr: u64;
