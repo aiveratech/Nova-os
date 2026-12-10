@@ -35,7 +35,8 @@ jobs:
           set +e
           timeout 8s qemu-system-aarch64 \
             -machine virt -cpu cortex-a57 -m 512M \
-            -nographic -dtb virt.dtb \
+            -nographic \\
+            -device loader,file=virt.dtb,addr=0x44000000 \\
             -kernel target/aarch64-unknown-none/release/nova-kernel \
             > boot.log 2>&1
           status=$?
