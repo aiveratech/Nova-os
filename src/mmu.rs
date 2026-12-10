@@ -14,12 +14,19 @@ const ACCESS_FLAG: u64 = 1 << 10;
 const INNER_SHAREABLE: u64 = 0b11 << 8;
 
 #[repr(C, align(4096))]
+#[derive(Clone, Copy)]
 struct Table([u64; ENTRIES]);
 
-static mut L1: Table = Table([0; ENTRIES]);
-static mut DEVICE_L2: Table = Table([0; ENTRIES]);
-static mut RAM_L2: Table = Table([0; ENTRIES]);
-static mut RAM_L3: Table = Table([0; ENTRIES]);
+const EMPTY_TABLE: Table = Table([0; ENTRIES]);
+const L3_TABLE_COUNT: usize = 16;
+
+static mut L1: Table = EMPTY_TABLE;
+static mut DEVICE_L2: Table = EMPTY_TABLE;
+static mut RAM_L2: Table = EMPTY_TABLE;
+static mut L3_POOL: [Table; L3_TABLE_COUNT] = [EMPTY_TABLE; L3_TABLE_COUNT];
+static mut L3_USED: [bool; L3_TABLE_COUNT] = [false; L3_TABLE_COUNT];
+static mut RAM_BASE: u64 = 0;
+static mut RAM_END: u64 = 0;
 
 /// Construct identity mappings for QEMU virt and enable EL1 stage-1 translation.
 /// This is an initial board-specific map, not yet a general device-tree mapper.
@@ -27,14 +34,21 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     let l1 = core::ptr::addr_of_mut!(L1.0) as *mut u64;
     let device_l2 = core::ptr::addr_of_mut!(DEVICE_L2.0) as *mut u64;
     let ram_l2 = core::ptr::addr_of_mut!(RAM_L2.0) as *mut u64;
-    let ram_l3 = core::ptr::addr_of_mut!(RAM_L3.0) as *mut u64;
+    let l3_pool = core::ptr::addr_of_mut!(L3_POOL) as *mut Table;
+    let l3_used = core::ptr::addr_of_mut!(L3_USED) as *mut bool;
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(RAM_BASE), ram_base);
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(RAM_END), ram_base.saturating_add(ram_size));
 
     for i in 0..ENTRIES {
         core::ptr::write_volatile(l1.add(i), 0);
         core::ptr::write_volatile(device_l2.add(i), 0);
         core::ptr::write_volatile(ram_l2.add(i), 0);
-        core::ptr::write_volatile(ram_l3.add(i), 0);
+        for table_index in 0..L3_TABLE_COUNT {
+            let table = core::ptr::addr_of_mut!((*l3_pool.add(table_index)).0) as *mut u64;
+            core::ptr::write_volatile(table.add(i), 0);
+        }
     }
+    for i in 0..L3_TABLE_COUNT { core::ptr::write_volatile(l3_used.add(i), false); }
 
     if ram_size == 0 || ram_base % BLOCK_SIZE != 0 || ram_size % BLOCK_SIZE != 0 {
         return false;
@@ -73,16 +87,15 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
         core::ptr::write_volatile(ram_l2.add(i), descriptor);
     }
 
-    // Split the first 2 MiB RAM block into 512 independently mapped 4 KiB pages.
-    core::ptr::write_volatile(
-        ram_l2,
-        (ram_l3 as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC,
-    );
+    // Keep the first RAM block page-granular; additional blocks are split on demand.
+    let first_l3 = core::ptr::addr_of_mut!((*l3_pool).0) as *mut u64;
+    core::ptr::write_volatile(l3_used, true);
+    core::ptr::write_volatile(ram_l2, (first_l3 as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC);
     for page in 0..ENTRIES {
         let address = ram_base + (page as u64) * PAGE_SIZE;
         let descriptor = (address & 0x0000_ffff_ffff_f000)
             | 0b11 | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
-        core::ptr::write_volatile(ram_l3.add(page), descriptor);
+        core::ptr::write_volatile(first_l3.add(page), descriptor);
     }
 
     // Attr0: Device-nGnRnE (0x00); Attr1: Normal WB/RA/WA (0xFF).
@@ -148,50 +161,73 @@ pub fn translate(virtual_address: u64) -> Option<u64> {
 }
 
 
-/// Map one 4 KiB page inside the bootstrap RAM window.
-/// This first-stage API deliberately rejects addresses outside the prebuilt L3 table.
-pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, executable: bool) -> bool {
-    if virtual_address % PAGE_SIZE != 0 || physical_address % PAGE_SIZE != 0
-        || physical_address >= (1u64 << 40)
-    { return false; }
+/// Find or create an L3 table for a RAM virtual address.
+/// A 2 MiB block is split while preserving its memory attributes.
+unsafe fn l3_table_for(virtual_address: u64) -> Option<*mut u64> {
+    let ram_base = core::ptr::read_volatile(core::ptr::addr_of!(RAM_BASE));
+    let ram_end = core::ptr::read_volatile(core::ptr::addr_of!(RAM_END));
+    if virtual_address < ram_base || virtual_address >= ram_end { return None; }
     let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;
     let l2_index = ((virtual_address >> 21) & 0x1ff) as usize;
-    let l3_index = ((virtual_address >> 12) & 0x1ff) as usize;
+    let l1 = core::ptr::addr_of!(L1.0) as *const u64;
+    let l1_desc = core::ptr::read_volatile(l1.add(l1_index));
+    if (l1_desc & 0b11) != TABLE_DESC { return None; }
+    let l2 = (l1_desc & 0x0000_ffff_ffff_f000) as *mut u64;
+    let l2_desc = core::ptr::read_volatile(l2.add(l2_index));
+    if (l2_desc & 0b11) == TABLE_DESC {
+        let table_address = l2_desc & 0x0000_ffff_ffff_f000;
+        let pool = core::ptr::addr_of_mut!(L3_POOL) as *mut Table;
+        for i in 0..L3_TABLE_COUNT {
+            let candidate = core::ptr::addr_of_mut!((*pool.add(i)).0) as *mut u64;
+            if candidate as u64 == table_address { return Some(candidate); }
+        }
+        return None;
+    }
+    if (l2_desc & 0b11) != BLOCK_DESC { return None; }
+    let used = core::ptr::addr_of_mut!(L3_USED) as *mut bool;
+    let pool = core::ptr::addr_of_mut!(L3_POOL) as *mut Table;
+    let mut slot = None;
+    for i in 0..L3_TABLE_COUNT {
+        if !core::ptr::read_volatile(used.add(i)) { slot = Some(i); break; }
+    }
+    let index = slot?;
+    let table = core::ptr::addr_of_mut!((*pool.add(index)).0) as *mut u64;
+    let block_base = l2_desc & 0x0000_ffff_ffe0_0000;
+    let attributes = (l2_desc & 0x0000_0000_0000_0fff) | (l2_desc & ((1u64 << 53) | (1u64 << 54)));
+    for page in 0..ENTRIES {
+        let physical = block_base + (page as u64) * PAGE_SIZE;
+        core::ptr::write_volatile(table.add(page), (physical & 0x0000_ffff_ffff_f000) | attributes | TABLE_DESC);
+    }
+    core::ptr::write_volatile(used.add(index), true);
+    core::ptr::write_volatile(l2.add(l2_index), (table as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC);
+    Some(table)
+}
+
+/// Map a 4 KiB RAM virtual page to a physical page.
+pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, executable: bool) -> bool {
+    if virtual_address % PAGE_SIZE != 0 || physical_address % PAGE_SIZE != 0
+        || virtual_address >= (1u64 << 39) || physical_address >= (1u64 << 40)
+    { return false; }
     unsafe {
-        let l1 = core::ptr::addr_of!(L1.0) as *const u64;
-        let l1_desc = core::ptr::read_volatile(l1.add(l1_index));
-        if (l1_desc & 0b11) != TABLE_DESC { return false; }
-        let l2 = (l1_desc & 0x0000_ffff_ffff_f000) as *const u64;
-        let l2_desc = core::ptr::read_volatile(l2.add(l2_index));
-        if (l2_desc & 0b11) != TABLE_DESC { return false; }
-        let l3 = (l2_desc & 0x0000_ffff_ffff_f000) as *mut u64;
-        if l3 != (core::ptr::addr_of!(RAM_L3.0) as *mut u64) { return false; }
+        let Some(table) = l3_table_for(virtual_address) else { return false; };
+        let index = ((virtual_address >> 12) & 0x1ff) as usize;
         let mut descriptor = (physical_address & 0x0000_ffff_ffff_f000)
             | 0b11 | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
         if !writable { descriptor |= 1 << 7; }
         if !executable { descriptor |= (1 << 53) | (1 << 54); }
-        core::ptr::write_volatile(l3.add(l3_index), descriptor);
+        core::ptr::write_volatile(table.add(index), descriptor);
         invalidate_page(virtual_address);
     }
     true
 }
 
-/// Remove one 4 KiB mapping from the bootstrap RAM window.
+/// Remove a 4 KiB RAM virtual mapping. The empty L3 table remains reserved for reuse.
 pub fn unmap_page(virtual_address: u64) -> bool {
-    if virtual_address % PAGE_SIZE != 0 { return false; }
-    let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;
-    let l2_index = ((virtual_address >> 21) & 0x1ff) as usize;
-    let l3_index = ((virtual_address >> 12) & 0x1ff) as usize;
+    if virtual_address % PAGE_SIZE != 0 || virtual_address >= (1u64 << 39) { return false; }
     unsafe {
-        let l1 = core::ptr::addr_of!(L1.0) as *const u64;
-        let l1_desc = core::ptr::read_volatile(l1.add(l1_index));
-        if (l1_desc & 0b11) != TABLE_DESC { return false; }
-        let l2 = (l1_desc & 0x0000_ffff_ffff_f000) as *const u64;
-        let l2_desc = core::ptr::read_volatile(l2.add(l2_index));
-        if (l2_desc & 0b11) != TABLE_DESC { return false; }
-        let l3 = (l2_desc & 0x0000_ffff_ffff_f000) as *mut u64;
-        if l3 != (core::ptr::addr_of!(RAM_L3.0) as *mut u64) { return false; }
-        core::ptr::write_volatile(l3.add(l3_index), 0);
+        let Some(table) = l3_table_for(virtual_address) else { return false; };
+        let index = ((virtual_address >> 12) & 0x1ff) as usize;
+        core::ptr::write_volatile(table.add(index), 0);
         invalidate_page(virtual_address);
     }
     true
