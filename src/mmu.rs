@@ -1,0 +1,96 @@
+//! Minimal identity-mapped AArch64 EL1 MMU setup for QEMU virt.
+//! Uses a 39-bit VA space, 4 KiB translation tables and 2 MiB blocks.
+use core::arch::asm;
+
+const ENTRIES: usize = 512;
+const BLOCK_SIZE: u64 = 2 * 1024 * 1024;
+const RAM_BASE: u64 = 0x4000_0000;
+const RAM_SIZE: u64 = 512 * 1024 * 1024;
+const UART_BASE: u64 = 0x0900_0000;
+const TABLE_DESC: u64 = 0b11;
+const BLOCK_DESC: u64 = 0b01;
+const ATTR_DEVICE: u64 = 0;
+const ATTR_NORMAL: u64 = 1;
+const ACCESS_FLAG: u64 = 1 << 10;
+const INNER_SHAREABLE: u64 = 0b11 << 8;
+
+#[repr(C, align(4096))]
+struct Table([u64; ENTRIES]);
+
+static mut L1: Table = Table([0; ENTRIES]);
+static mut DEVICE_L2: Table = Table([0; ENTRIES]);
+static mut RAM_L2: Table = Table([0; ENTRIES]);
+
+/// Construct identity mappings for QEMU virt and enable EL1 stage-1 translation.
+/// This is an initial board-specific map, not yet a general device-tree mapper.
+pub unsafe fn enable() -> bool {
+    let l1 = core::ptr::addr_of_mut!(L1.0) as *mut u64;
+    let device_l2 = core::ptr::addr_of_mut!(DEVICE_L2.0) as *mut u64;
+    let ram_l2 = core::ptr::addr_of_mut!(RAM_L2.0) as *mut u64;
+
+    for i in 0..ENTRIES {
+        core::ptr::write_volatile(l1.add(i), 0);
+        core::ptr::write_volatile(device_l2.add(i), 0);
+        core::ptr::write_volatile(ram_l2.add(i), 0);
+    }
+
+    let device_l1_index = ((UART_BASE >> 30) & 0x1ff) as usize;
+    let ram_l1_index = ((RAM_BASE >> 30) & 0x1ff) as usize;
+    if device_l1_index == ram_l1_index {
+        return false;
+    }
+
+    core::ptr::write_volatile(
+        l1.add(device_l1_index),
+        (device_l2 as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC,
+    );
+    core::ptr::write_volatile(
+        l1.add(ram_l1_index),
+        (ram_l2 as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC,
+    );
+
+    let device_index = ((UART_BASE >> 21) & 0x1ff) as usize;
+    let device_address = UART_BASE & !(BLOCK_SIZE - 1);
+    let device_descriptor = (device_address & 0x0000_ffff_ffe0_0000)
+        | BLOCK_DESC | (ATTR_DEVICE << 2) | ACCESS_FLAG;
+    core::ptr::write_volatile(device_l2.add(device_index), device_descriptor);
+
+    let ram_blocks = (RAM_SIZE / BLOCK_SIZE) as usize;
+    if ram_blocks > ENTRIES {
+        return false;
+    }
+    for i in 0..ram_blocks {
+        let address = RAM_BASE + (i as u64) * BLOCK_SIZE;
+        let descriptor = (address & 0x0000_ffff_ffe0_0000)
+            | BLOCK_DESC | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE;
+        core::ptr::write_volatile(ram_l2.add(i), descriptor);
+    }
+
+    // Attr0: Device-nGnRnE (0x00); Attr1: Normal WB/RA/WA (0xFF).
+    let mair: u64 = 0x0000_0000_0000_ff00;
+    // 39-bit TTBR0 VA, 4 KiB granule, inner-shareable WB caches, 40-bit PA.
+    let tcr: u64 = 25 | (1 << 8) | (1 << 10) | (0b11 << 12) | (0b010 << 32);
+    let ttbr0 = l1 as u64;
+
+    asm!(
+        "dsb sy",
+        "msr MAIR_EL1, {mair}",
+        "msr TCR_EL1, {tcr}",
+        "msr TTBR0_EL1, {ttbr0}",
+        "isb",
+        "tlbi vmalle1",
+        "dsb sy",
+        "isb",
+        "mrs x9, SCTLR_EL1",
+        "orr x9, x9, #1",
+        "msr SCTLR_EL1, x9",
+        "isb",
+        mair = in(reg) mair,
+        tcr = in(reg) tcr,
+        ttbr0 = in(reg) ttbr0,
+        out("x9") _,
+        options(nostack),
+    );
+
+    true
+}
