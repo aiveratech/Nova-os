@@ -94,7 +94,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 if prop_name == b"#address-cells" {
                     if len != 4 { return None; }
                     let n = be32(value, 0)?;
-                    if n > 2 { return None; }
+                    if n > 4 { return None; }
                     nodes[depth - 1].address_cells = n;
                 } else if prop_name == b"#size-cells" {
                     if len != 4 { return None; }
