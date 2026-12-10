@@ -224,6 +224,26 @@ pub extern "C" fn rust_main() -> ! {
                                 uart.write_str("Dynamic heap mapped pages: ");
                                 uart.write_dec(heap::paged_mapped_pages());
                                 uart.write_str("\n");
+                                let page_run = heap::allocate_pages(2);
+                                let page_run_ok = !page_run.is_null() && (page_run as usize) % 4096 == 0;
+                                if page_run_ok {
+                                    unsafe {
+                                        write_volatile(page_run as *mut u64, 0x4E4F_5641_5041_4745);
+                                        write_volatile(page_run.add(4096) as *mut u64, 0x4652_4545_5255_4E21);
+                                    }
+                                }
+                                let released_pages = page_run_ok && heap::free_pages(page_run, 2);
+                                let duplicate_page_release = page_run_ok && !heap::free_pages(page_run, 2);
+                                let reused_run = heap::allocate_pages(2);
+                                let page_reuse_ok = !reused_run.is_null() && reused_run == page_run;
+                                let released_again = page_reuse_ok && heap::free_pages(reused_run, 2);
+                                if released_pages && duplicate_page_release && page_reuse_ok && released_again {
+                                    uart.write_str("Page heap free: passed\n");
+                                    uart.write_str("Page heap duplicate-free rejection: passed\n");
+                                    uart.write_str("Page heap reuse: passed\n");
+                                } else {
+                                    uart.write_str("Page heap lifecycle: failed\n");
+                                }
                             } else {
                                 uart.write_str("Dynamic page-backed heap: failed\n");
                             }
