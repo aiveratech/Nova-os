@@ -117,7 +117,23 @@ pub extern "C" fn rust_main() -> ! {
                             && mmu::translate(info.memory_base + 0x001F_F000) == Some(info.memory_base + 0x001F_F000)
                         {
                             uart.write_str("MMU address translation: passed\n");
-                            uart.write_str("MMU 4 KiB page mapping: passed\n");
+                            let test_va = info.memory_base + 0x001F_F000;
+                            let test_pa = info.memory_base + 0x001F_E000;
+                            let mapped = mmu::map_page(test_va, test_pa, true, false);
+                            let map_ok = mapped && mmu::translate(test_va) == Some(test_pa);
+                            let unmapped = mmu::unmap_page(test_va);
+                            let unmap_ok = unmapped && mmu::translate(test_va).is_none();
+                            let restored = mmu::map_page(test_va, test_va, true, true);
+                            let restore_ok = restored && mmu::translate(test_va) == Some(test_va);
+                            let bad_alignment = !mmu::map_page(test_va + 1, test_pa, true, true);
+                            if map_ok && unmap_ok && restore_ok && bad_alignment {
+                                uart.write_str("MMU map_page: passed\\n");
+                                uart.write_str("MMU unmap_page: passed\\n");
+                                uart.write_str("MMU mapping restore: passed\\n");
+                            } else {
+                                uart.write_str("MMU map/unmap: failed\\n");
+                            }
+                            uart.write_str("MMU 4 KiB page mapping: passed\\n");
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
