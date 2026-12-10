@@ -3,6 +3,8 @@
 .type _start, %function
 
 _start:
+    // Preserve the boot protocol DTB pointer from x0 before using scratch registers.
+    mov     x19, x0
     // Clear BSS before entering Rust.
     ldr     x0, =__bss_start
     ldr     x1, =__bss_end
@@ -12,6 +14,8 @@ _start:
     str     xzr, [x0], #8
     b       1b
 2:
+    ldr     x2, =BOOT_DTB_PTR
+    str     x19, [x2]
     ldr     x0, =__stack_top
     mov     sp, x0
     bl      install_exception_vectors
