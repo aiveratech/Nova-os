@@ -75,12 +75,21 @@ pub extern "C" fn rust_main() -> ! {
                 uart.write_str("Frames remaining: "); uart.write_dec(frame::available_frames() as usize); uart.write_str("\n");
                 let h1 = heap::allocate(128, 16);
                 let h2 = heap::allocate(256, 64);
-                uart.write_str("Kernel heap: "); uart.write_dec(heap::capacity()); uart.write_str(" bytes\\n");
-                if !h1.is_null() && !h2.is_null() && (h1 as usize) % 16 == 0 && (h2 as usize) % 64 == 0 {
-                    uart.write_str("Heap allocator: ready\\n");
-                    uart.write_str("Heap allocation 1: "); uart.write_hex(h1 as u64); uart.write_str("\\n");
-                    uart.write_str("Heap allocation 2: "); uart.write_hex(h2 as u64); uart.write_str("\\n");
-                    uart.write_str("Heap used: "); uart.write_dec(heap::used()); uart.write_str(" bytes\\n");
+                let invalid_align = heap::allocate(16, 3);
+                let zero_size = heap::allocate(0, 8);
+                let exhausted = heap::allocate(heap::capacity(), 8);
+                uart.write_str("Kernel heap: "); uart.write_dec(heap::capacity()); uart.write_str(" bytes\n");
+                if !h1.is_null() && !h2.is_null()
+                    && (h1 as usize) % 16 == 0 && (h2 as usize) % 64 == 0
+                    && invalid_align.is_null() && zero_size.is_null() && exhausted.is_null()
+                {
+                    uart.write_str("Heap allocator: ready\n");
+                    uart.write_str("Heap allocation 1: "); uart.write_hex(h1 as u64); uart.write_str("\n");
+                    uart.write_str("Heap allocation 2: "); uart.write_hex(h2 as u64); uart.write_str("\n");
+                    uart.write_str("Heap invalid alignment: rejected\n");
+                    uart.write_str("Heap zero-size request: rejected\n");
+                    uart.write_str("Heap exhaustion: rejected\n");
+                    uart.write_str("Heap used: "); uart.write_dec(heap::used()); uart.write_str(" bytes\n");
                 } else {
                     uart.write_str("Heap allocator: failed\\n");
                 }
