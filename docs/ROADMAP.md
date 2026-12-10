@@ -13,25 +13,30 @@
 - Report ESR_EL1, FAR_EL1 and ELR_EL1 over serial
 - Validate the vector table and boot path in QEMU
 
-## Milestone 03 — Memory foundations
+## Milestone 03 — Device tree discovery
+- Preserve the bootloader-provided DTB pointer from x0
+- Validate FDT header and structure bounds without heap allocation
+- Enumerate memory node names on QEMU virt
+
+## Milestone 04 — Memory foundations
 - Parse the QEMU device tree
 - Physical memory map and page allocator
 - MMU page tables
 - Heap allocator
 
-## Milestone 04 — Device abstraction
+## Milestone 05 — Device abstraction
 - Device tree driver discovery
 - Interrupt controller support
 - Timer driver
 - UART driver abstraction
 
-## Milestone 05 — Mobile hardware research
+## Milestone 06 — Mobile hardware research
 - Select a supported development board first
 - Study Android boot image and vendor boot requirements
 - Device tree and bootloader integration
 - Display, touch, storage, power and connectivity drivers
 
-## Milestone 06 — System services and AI
+## Milestone 07 — System services and AI
 - Capability-oriented service model
 - Sandboxed application runtime
 - Local inference service and model lifecycle
