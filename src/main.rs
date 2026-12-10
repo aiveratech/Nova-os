@@ -111,6 +111,14 @@ pub extern "C" fn rust_main() -> ! {
                         uart.write_str("MMU page size: 4096 bytes\n");
                         uart.write_str("MMU RAM mapping bytes: "); uart.write_dec(info.memory_size as usize); uart.write_str("\n");
                         uart.write_str("MMU UART mapping: device memory\n");
+                        if mmu::is_identity_mapped(info.memory_base)
+                            && mmu::is_identity_mapped(0x0900_0000)
+                            && mmu::translate(info.memory_base + 0x1234) == Some(info.memory_base + 0x1234)
+                        {
+                            uart.write_str("MMU address translation: passed\n");
+                        } else {
+                            uart.write_str("MMU address translation: failed\n");
+                        }
                     } else {
                         uart.write_str("MMU: initialization failed\n");
                     }
