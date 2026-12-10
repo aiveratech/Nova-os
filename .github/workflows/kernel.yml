@@ -61,6 +61,7 @@ jobs:
           grep -q "Allocated frame 2:" boot.log
           grep -q "Allocated frame 3:" boot.log
           grep -q "Frame free/reuse: passed" boot.log
+          grep -q "Frame unissued-free rejection: passed" boot.log
           grep -q "Heap allocator: ready" boot.log
           grep -q "Heap allocation 1:" boot.log
           grep -q "Heap allocation 2:" boot.log
