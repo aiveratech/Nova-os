@@ -4,6 +4,8 @@ use crate::fdt::Region;
 const FRAME_SIZE: u64 = 4096;
 const MAX_USABLE_RANGES: usize = 152;
 const MAX_FREED_FRAMES: usize = 256;
+const MAX_TRACKED_FRAMES: usize = 262_144;
+const ALLOCATION_BITMAP_WORDS: usize = MAX_TRACKED_FRAMES / 64;
 
 #[derive(Clone, Copy, Default)]
 struct Span { start: u64, end: u64 }
@@ -14,6 +16,7 @@ static mut RANGE_INDEX: usize = 0;
 static mut NEXT_FRAME: u64 = 0;
 static mut FREED: [u64; MAX_FREED_FRAMES] = [0; MAX_FREED_FRAMES];
 static mut FREED_COUNT: usize = 0;
+static mut ALLOCATED_BITMAP: [u64; ALLOCATION_BITMAP_WORDS] = [0; ALLOCATION_BITMAP_WORDS];
 
 /// Build usable spans from every discovered RAM range, subtracting the kernel,
 /// DTB and all /reserved-memory regions. Released frames use a bounded free stack.
@@ -89,6 +92,7 @@ pub unsafe fn init(
     RANGE_INDEX = 0;
     NEXT_FRAME = 0;
     FREED_COUNT = 0;
+    for word in 0..ALLOCATION_BITMAP_WORDS { ALLOCATED_BITMAP[word] = 0; }
     for ram in &ram_ranges[..merged_count] {
         let Some(ram_end) = ram.base.checked_add(ram.size) else { return false; };
         if ram.size == 0 { return false; }
@@ -117,6 +121,11 @@ pub unsafe fn init(
         RANGE_INDEX += 1;
     }
     if RANGE_INDEX < USABLE_COUNT { NEXT_FRAME = USABLE[RANGE_INDEX].start; }
+    let mut managed_frames = 0u64;
+    for i in 0..USABLE_COUNT {
+        managed_frames = managed_frames.saturating_add((USABLE[i].end - USABLE[i].start) / FRAME_SIZE);
+    }
+    if managed_frames == 0 || managed_frames > MAX_TRACKED_FRAMES as u64 { return false; }
     available_frames() > 0
 }
 
@@ -124,46 +133,70 @@ fn align_up(value: u64) -> u64 {
     value.saturating_add(FRAME_SIZE - 1) & !(FRAME_SIZE - 1)
 }
 
-/// Return the physical address of one 4 KiB frame.
+/// Convert a managed frame address into its compact bitmap index.
+unsafe fn frame_index(frame: u64) -> Option<usize> {
+    if frame % FRAME_SIZE != 0 { return None; }
+    let mut base_index = 0usize;
+    for i in 0..USABLE_COUNT {
+        let span = USABLE[i];
+        if frame >= span.start && frame < span.end {
+            return Some(base_index + ((frame - span.start) / FRAME_SIZE) as usize);
+        }
+        base_index += ((span.end - span.start) / FRAME_SIZE) as usize;
+    }
+    None
+}
+
+unsafe fn is_allocated(index: usize) -> bool {
+    (ALLOCATED_BITMAP[index / 64] & (1u64 << (index % 64))) != 0
+}
+
+unsafe fn set_allocated(index: usize, allocated: bool) {
+    let word = &mut ALLOCATED_BITMAP[index / 64];
+    let mask = 1u64 << (index % 64);
+    if allocated { *word |= mask; } else { *word &= !mask; }
+}
+
+/// Return one tracked 4 KiB physical frame.
 pub fn allocate() -> Option<u64> {
     unsafe {
-        if FREED_COUNT > 0 {
+        let frame = if FREED_COUNT > 0 {
             FREED_COUNT -= 1;
-            return Some(FREED[FREED_COUNT]);
-        }
-        while RANGE_INDEX < USABLE_COUNT {
-            let span = USABLE[RANGE_INDEX];
-            let frame = core::cmp::max(NEXT_FRAME, span.start);
-            let next = frame.checked_add(FRAME_SIZE)?;
-            if next <= span.end {
-                NEXT_FRAME = next;
-                return Some(frame);
+            FREED[FREED_COUNT]
+        } else {
+            let mut result = None;
+            while RANGE_INDEX < USABLE_COUNT {
+                let span = USABLE[RANGE_INDEX];
+                let current = core::cmp::max(NEXT_FRAME, span.start);
+                let Some(next) = current.checked_add(FRAME_SIZE) else { return None; };
+                if next <= span.end {
+                    NEXT_FRAME = next;
+                    result = Some(current);
+                    break;
+                }
+                RANGE_INDEX += 1;
+                if RANGE_INDEX < USABLE_COUNT { NEXT_FRAME = USABLE[RANGE_INDEX].start; }
             }
-            RANGE_INDEX += 1;
-            if RANGE_INDEX < USABLE_COUNT { NEXT_FRAME = USABLE[RANGE_INDEX].start; }
-        }
-        None
+            result?
+        };
+        let index = frame_index(frame)?;
+        if is_allocated(index) { return None; }
+        set_allocated(index, true);
+        Some(frame)
     }
 }
 
-/// Release a previously issued frame. The bounded stack rejects duplicate
-/// entries and addresses outside the allocator's managed/issued ranges.
+/// Release only a frame that is currently allocated by this allocator.
+/// Duplicate frees and never-issued frames are rejected by the allocation bitmap.
 pub fn free(frame: u64) -> bool {
-    if frame % FRAME_SIZE != 0 { return false; }
     unsafe {
         if FREED_COUNT == MAX_FREED_FRAMES { return false; }
-        for i in 0..USABLE_COUNT {
-            let span = USABLE[i];
-            if frame >= span.start && frame < span.end && frame < NEXT_FRAME {
-                for j in 0..FREED_COUNT {
-                    if FREED[j] == frame { return false; }
-                }
-                FREED[FREED_COUNT] = frame;
-                FREED_COUNT += 1;
-                return true;
-            }
-        }
-        false
+        let Some(index) = frame_index(frame) else { return false; };
+        if !is_allocated(index) { return false; }
+        set_allocated(index, false);
+        FREED[FREED_COUNT] = frame;
+        FREED_COUNT += 1;
+        true
     }
 }
 
