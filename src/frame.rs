@@ -1,8 +1,9 @@
-//! Allocation-free monotonic physical page-frame allocator (4 KiB frames).
+//! Allocation-free physical page-frame allocator (4 KiB frames).
 use crate::fdt::Region;
 
 const FRAME_SIZE: u64 = 4096;
 const MAX_USABLE_RANGES: usize = 152;
+const MAX_FREED_FRAMES: usize = 256;
 
 #[derive(Clone, Copy, Default)]
 struct Span { start: u64, end: u64 }
@@ -11,9 +12,11 @@ static mut USABLE: [Span; MAX_USABLE_RANGES] = [Span { start: 0, end: 0 }; MAX_U
 static mut USABLE_COUNT: usize = 0;
 static mut RANGE_INDEX: usize = 0;
 static mut NEXT_FRAME: u64 = 0;
+static mut FREED: [u64; MAX_FREED_FRAMES] = [0; MAX_FREED_FRAMES];
+static mut FREED_COUNT: usize = 0;
 
 /// Build usable spans from every discovered RAM range, subtracting the kernel,
-/// DTB and all /reserved-memory regions. Frames are never freed yet.
+/// DTB and all /reserved-memory regions. Released frames use a bounded free stack.
 pub unsafe fn init(
     memory: &[Region],
     reserved: &[Region],
@@ -85,6 +88,7 @@ pub unsafe fn init(
     USABLE_COUNT = 0;
     RANGE_INDEX = 0;
     NEXT_FRAME = 0;
+    FREED_COUNT = 0;
     for ram in &ram_ranges[..merged_count] {
         let Some(ram_end) = ram.base.checked_add(ram.size) else { return false; };
         if ram.size == 0 { return false; }
@@ -123,6 +127,10 @@ fn align_up(value: u64) -> u64 {
 /// Return the physical address of one 4 KiB frame.
 pub fn allocate() -> Option<u64> {
     unsafe {
+        if FREED_COUNT > 0 {
+            FREED_COUNT -= 1;
+            return Some(FREED[FREED_COUNT]);
+        }
         while RANGE_INDEX < USABLE_COUNT {
             let span = USABLE[RANGE_INDEX];
             let frame = core::cmp::max(NEXT_FRAME, span.start);
@@ -138,9 +146,30 @@ pub fn allocate() -> Option<u64> {
     }
 }
 
+/// Release a previously issued frame. The bounded stack rejects duplicate
+/// entries and addresses outside the allocator's managed/issued ranges.
+pub fn free(frame: u64) -> bool {
+    if frame % FRAME_SIZE != 0 { return false; }
+    unsafe {
+        if FREED_COUNT == MAX_FREED_FRAMES { return false; }
+        for i in 0..USABLE_COUNT {
+            let span = USABLE[i];
+            if frame >= span.start && frame < span.end && frame < NEXT_FRAME {
+                for j in 0..FREED_COUNT {
+                    if FREED[j] == frame { return false; }
+                }
+                FREED[FREED_COUNT] = frame;
+                FREED_COUNT += 1;
+                return true;
+            }
+        }
+        false
+    }
+}
+
 pub fn available_frames() -> u64 {
     unsafe {
-        let mut total = 0u64;
+        let mut total = FREED_COUNT as u64;
         for i in RANGE_INDEX..USABLE_COUNT {
             let span = USABLE[i];
             let start = if i == RANGE_INDEX { core::cmp::max(NEXT_FRAME, span.start) } else { span.start };
