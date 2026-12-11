@@ -192,6 +192,16 @@ pub extern "C" fn rust_main() -> ! {
                             } else {
                                 uart.write_str("MMU mapping replacement consistency: failed\n");
                             }
+                            let outside_ram_pa = info.memory_base + info.memory_size;
+                            let invalid_pa_rejected = !mmu::map_page(test_va, outside_ram_pa, true, false)
+                                && mmu::translate(test_va) == Some(test_va);
+                            let overflow_pa_rejected = !mmu::map_page(test_va, 0xFFFF_FFFF_FFFF_F000, true, false)
+                                && mmu::translate(test_va) == Some(test_va);
+                            if invalid_pa_rejected && overflow_pa_rejected {
+                                uart.write_str("MMU invalid physical frame rejection: passed\\n");
+                            } else {
+                                uart.write_str("MMU invalid physical frame rejection: failed\\n");
+                            }
                             let dynamic_va = info.memory_base + 0x0030_0000;
                             let dynamic_pa = info.memory_base + 0x0050_0000;
                             let dynamic_map = mmu::map_page(dynamic_va, dynamic_pa, true, false);
