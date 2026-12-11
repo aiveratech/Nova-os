@@ -20,9 +20,11 @@ struct Node {
     is_memory: bool,
     is_reserved_parent: bool,
     is_reserved_region: bool,
+    reg_offset: usize,
+    reg_len: usize,
 }
 impl Node {
-    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false, is_reserved_parent: false, is_reserved_region: false };
+    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false, is_reserved_parent: false, is_reserved_region: false, reg_offset: 0, reg_len: 0 };
 }
 pub struct Info {
     pub total_size: usize,
@@ -157,12 +159,31 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     is_memory: name == b"memory" || name.starts_with(b"memory@"),
                     is_reserved_parent: name == b"reserved-memory",
                     is_reserved_region: inherited.is_reserved_parent,
+                    reg_offset: 0,
+                    reg_len: 0,
                 };
                 if nodes[depth].is_memory { memory_nodes += 1; }
                 cursor = align4(cursor.checked_add(name_len)?.checked_add(1)?)?;
                 depth += 1;
             }
-            FDT_END_NODE => { if depth == 0 { return None; } depth -= 1; }
+            FDT_END_NODE => {
+                if depth == 0 { return None; }
+                let node = nodes[depth - 1];
+                if node.reg_len != 0 {
+                    let reg_end = node.reg_offset.checked_add(node.reg_len)?;
+                    let value = structure.get(node.reg_offset..reg_end)?;
+                    if node.is_memory {
+                        append_memory_regions(value, node.parent_address_cells, node.parent_size_cells, &mut memory_ranges, &mut memory_range_count)?;
+                        if memory_range_count > 0 {
+                            memory_base = memory_ranges[0].base;
+                            memory_size = memory_ranges[0].size;
+                        }
+                    } else if node.is_reserved_region {
+                        append_reserved_regions(value, node.parent_address_cells, node.parent_size_cells, &mut reserved_ranges, &mut reserved_range_count)?;
+                    }
+                }
+                depth -= 1;
+            }
             FDT_PROP => {
                 if depth == 0 { return None; }
                 let len = be32(structure, cursor)? as usize;
@@ -190,16 +211,11 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                         nodes[depth - 1].is_memory = true;
                         memory_nodes += 1;
                     }
-                } else if prop_name == b"reg" && nodes[depth - 1].is_memory {
-                    let node = nodes[depth - 1];
-                    append_memory_regions(value, node.parent_address_cells, node.parent_size_cells, &mut memory_ranges, &mut memory_range_count)?;
-                    if memory_range_count > 0 {
-                        memory_base = memory_ranges[0].base;
-                        memory_size = memory_ranges[0].size;
-                    }
-                } else if prop_name == b"reg" && nodes[depth - 1].is_reserved_region {
-                    let node = nodes[depth - 1];
-                    append_reserved_regions(value, node.parent_address_cells, node.parent_size_cells, &mut reserved_ranges, &mut reserved_range_count)?;
+                } else if prop_name == b"reg" {
+                    let node = &mut nodes[depth - 1];
+                    if node.reg_len != 0 { return None; }
+                    node.reg_offset = cursor;
+                    node.reg_len = len;
                 }
                 cursor = align4(value_end)?;
                 if cursor > structure.len() { return None; }
