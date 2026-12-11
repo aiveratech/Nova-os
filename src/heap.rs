@@ -213,30 +213,113 @@ pub fn free_pages(pointer: *mut u8, count: usize) -> bool {
 }
 
 
-/// First-stage global allocator: each allocation owns a whole-page run.
-/// This favors correctness and simple reclamation over small-object density;
-/// slab classes will replace this backend once the kernel's object model grows.
-pub struct KernelGlobalAllocator;
-
-unsafe impl core::alloc::GlobalAlloc for KernelGlobalAllocator {
-    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
-        if layout.size() == 0 || layout.align() > PAGE_SIZE { return core::ptr::null_mut(); }
-        let rounded = match layout.size().checked_add(PAGE_SIZE - 1) {
-            Some(value) => value / PAGE_SIZE,
-            None => return core::ptr::null_mut(),
-        };
-        allocate_pages(rounded)
+// Small-object allocator: each slab owns one page and serves a fixed size class.
+const SLAB_CLASSES: [usize; 8] = [16, 32, 64, 128, 256, 512, 1024, 2048];
+const MAX_SLABS: usize = 128;
+#[derive(Clone, Copy)]
+struct Slab {
+    page: usize,
+    class_size: usize,
+    used: usize,
+    bitmap: [u64; 4],
+}
+const EMPTY_SLAB: Slab = Slab { page: 0, class_size: 0, used: 0, bitmap: [0; 4] };
+static mut SLABS: [Slab; MAX_SLABS] = [EMPTY_SLAB; MAX_SLABS];
+static GLOBAL_LOCK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+struct GlobalGuard;
+impl Drop for GlobalGuard {
+    fn drop(&mut self) { GLOBAL_LOCK.store(false, Ordering::Release); }
+}
+fn lock_global() -> GlobalGuard {
+    while GLOBAL_LOCK.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        core::hint::spin_loop();
     }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: core::alloc::Layout) {
-        if pointer.is_null() || layout.size() == 0 || layout.align() > PAGE_SIZE { return; }
-        let count = match layout.size().checked_add(PAGE_SIZE - 1) {
-            Some(value) => value / PAGE_SIZE,
-            None => return,
-        };
-        let _ = free_pages(pointer, count);
+    GlobalGuard
+}
+fn slab_class(size: usize, align: usize) -> Option<(usize, usize)> {
+    let need = core::cmp::max(size, align);
+    SLAB_CLASSES.iter().enumerate().find(|(_, class)| **class >= need).map(|(i, class)| (i, *class))
+}
+fn allocate_small(class_index: usize, class_size: usize) -> *mut u8 {
+    let _guard = lock_global();
+    let mut free_slot = None;
+    let mut free_meta = None;
+    unsafe {
+        for index in 0..MAX_SLABS {
+            let slab = &SLABS[index];
+            if slab.page == 0 {
+                if free_meta.is_none() { free_meta = Some(index); }
+                continue;
+            }
+            if slab.class_size != class_size { continue; }
+            let slots = PAGE_SIZE / class_size;
+            for slot in 0..slots {
+                let word = slot / 64;
+                let mask = 1u64 << (slot % 64);
+                if slab.bitmap[word] & mask == 0 {
+                    free_slot = Some((index, slot));
+                    break;
+                }
+            }
+            if free_slot.is_some() { break; }
+        }
+        if free_slot.is_none() {
+            let Some(meta) = free_meta else { return core::ptr::null_mut(); };
+            let page = allocate_pages(1);
+            if page.is_null() { return core::ptr::null_mut(); }
+            SLABS[meta] = Slab { page: page as usize, class_size, used: 0, bitmap: [0; 4] };
+            free_slot = Some((meta, 0));
+        }
+        let (index, slot) = free_slot.unwrap();
+        let slab = &mut SLABS[index];
+        slab.bitmap[slot / 64] |= 1u64 << (slot % 64);
+        slab.used += 1;
+        (slab.page + slot * class_size) as *mut u8
+    }
+}
+fn release_small(pointer: *mut u8, class_size: usize) {
+    let _guard = lock_global();
+    let address = pointer as usize;
+    let page = address & !(PAGE_SIZE - 1);
+    unsafe {
+        for index in 0..MAX_SLABS {
+            let slab = &mut SLABS[index];
+            if slab.page != page || slab.class_size != class_size { continue; }
+            let offset = address - page;
+            if offset >= PAGE_SIZE || offset % class_size != 0 { return; }
+            let slot = offset / class_size;
+            let mask = 1u64 << (slot % 64);
+            if slab.bitmap[slot / 64] & mask == 0 { return; }
+            slab.bitmap[slot / 64] &= !mask;
+            slab.used -= 1;
+            if slab.used == 0 && free_pages(page as *mut u8, 1) {
+                *slab = EMPTY_SLAB;
+            }
+            return;
+        }
     }
 }
 
+/// Global allocator with 16–2048 byte slabs and page-run fallback.
+pub struct KernelGlobalAllocator;
+unsafe impl core::alloc::GlobalAlloc for KernelGlobalAllocator {
+    unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {
+        if layout.size() == 0 || layout.align() > PAGE_SIZE { return core::ptr::null_mut(); }
+        if let Some((class_index, class_size)) = slab_class(layout.size(), layout.align()) {
+            return allocate_small(class_index, class_size);
+        }
+        let Some(rounded) = layout.size().checked_add(PAGE_SIZE - 1) else { return core::ptr::null_mut(); };
+        allocate_pages(rounded / PAGE_SIZE)
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: core::alloc::Layout) {
+        if pointer.is_null() || layout.size() == 0 || layout.align() > PAGE_SIZE { return; }
+        if let Some((_, class_size)) = slab_class(layout.size(), layout.align()) {
+            release_small(pointer, class_size);
+            return;
+        }
+        let Some(rounded) = layout.size().checked_add(PAGE_SIZE - 1) else { return; };
+        let _ = free_pages(pointer, rounded / PAGE_SIZE);
+    }
+}
 #[global_allocator]
 static GLOBAL_ALLOCATOR: KernelGlobalAllocator = KernelGlobalAllocator;
