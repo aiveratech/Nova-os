@@ -140,3 +140,36 @@ fn rejects_duplicate_reg_property_on_memory_node() {
     blob[4..8].copy_from_slice(&total_size.to_be_bytes());
     assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
 }
+
+
+#[test]
+fn accepts_memory_node_name_without_device_type() {
+    let mut blob = synthetic_tree();
+    let old = b"ram-bank";
+    let new = b"memory@40000000";
+    let offset = blob.windows(old.len()).position(|w| w == old)
+        .expect("generic RAM node name must exist");
+    blob.splice(offset..offset + old.len(), new.iter().copied());
+    let delta = new.len() as u32 - old.len() as u32;
+    let struct_size = u32::from_be_bytes(blob[36..40].try_into().unwrap()) + delta;
+    blob[36..40].copy_from_slice(&struct_size.to_be_bytes());
+    let strings_offset = u32::from_be_bytes(blob[12..16].try_into().unwrap()) + delta;
+    blob[12..16].copy_from_slice(&strings_offset.to_be_bytes());
+    let total_size = u32::from_be_bytes(blob[4..8].try_into().unwrap()) + delta;
+    blob[4..8].copy_from_slice(&total_size.to_be_bytes());
+    let device_type = b"memory\\0";
+    let device_offset = blob.windows(device_type.len()).position(|w| w == device_type)
+        .expect("device_type value must exist");
+    blob[device_offset..device_offset + device_type.len()].fill(0);
+    let info = unsafe { fdt::inspect(blob.as_ptr() as usize) }.expect("named RAM node should parse");
+    assert_eq!(info.memory_nodes, 1);
+    assert_eq!(info.memory_base, 0x4000_0000);
+}
+
+#[test]
+fn rejects_unknown_structure_token() {
+    let mut blob = synthetic_tree();
+    let structure_offset = u32::from_be_bytes(blob[8..12].try_into().unwrap()) as usize;
+    blob[structure_offset..structure_offset + 4].copy_from_slice(&0xfeed_beefu32.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
