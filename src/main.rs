@@ -71,7 +71,24 @@ pub extern "C" fn rust_main() -> ! {
             };
             if allocator_ready {
                 uart.write_str("Physical frame allocator: ready\n");
-                uart.write_str("Frame size: 4096 bytes\nAvailable frames: ");
+                let mut reserved_exclusion_ok = true;
+                for region in &info.reserved_ranges[..info.reserved_range_count] {
+                    let Some(region_end) = region.base.checked_add(region.size) else { reserved_exclusion_ok = false; break; };
+                    let mut candidate = region.base.saturating_add(4095) & !4095;
+                    let aligned_end = region_end & !4095;
+                    while candidate < aligned_end {
+                        if frame::is_managed_frame(candidate) { reserved_exclusion_ok = false; break; }
+                        let Some(next) = candidate.checked_add(4096) else { reserved_exclusion_ok = false; break; };
+                        candidate = next;
+                    }
+                    if !reserved_exclusion_ok { break; }
+                }
+                if reserved_exclusion_ok {
+                    uart.write_str("Reserved memory frame exclusion: passed\\n");
+                } else {
+                    uart.write_str("Reserved memory frame exclusion: failed\\n");
+                }
+                uart.write_str("Frame size: 4096 bytes\\nAvailable frames: ");
                 uart.write_dec(frame::available_frames() as usize);
                 uart.write_str("\n");
                 let mut first_allocated_frame = None;
