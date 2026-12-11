@@ -151,7 +151,7 @@ fn accepts_memory_node_name_without_device_type() {
     let offset = blob.windows(old.len()).position(|w| w == old)
         .expect("generic RAM node name must exist");
     blob[offset..offset + old.len()].copy_from_slice(new);
-    let device_type = b"memory\\0";
+    let device_type = b"memory\0";
     let device_offset = blob.windows(device_type.len()).position(|w| w == device_type)
         .expect("device_type value must exist");
     blob[device_offset..device_offset + device_type.len()].fill(0);
