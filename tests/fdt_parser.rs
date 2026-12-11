@@ -47,6 +47,16 @@ fn synthetic_tree() -> Vec<u8> {
     prop(&mut structure, reg, &reg_value);
     prop(&mut structure, device_type, b"memory\0");
     push_u32(&mut structure, END_NODE);
+    begin_node(&mut structure, "reserved-memory");
+    prop(&mut structure, address_cells, &be(2));
+    prop(&mut structure, size_cells, &be(2));
+    begin_node(&mut structure, "reserved@41000000");
+    let mut reserved_reg = Vec::new();
+    reserved_reg.extend_from_slice(&0x4100_0000u64.to_be_bytes());
+    reserved_reg.extend_from_slice(&0x1000u64.to_be_bytes());
+    prop(&mut structure, reg, &reserved_reg);
+    push_u32(&mut structure, END_NODE);
+    push_u32(&mut structure, END_NODE);
     push_u32(&mut structure, END_NODE);
     push_u32(&mut structure, END);
     let struct_offset = 56usize;
@@ -96,4 +106,13 @@ fn rejects_overflowing_ram_region() {
     blob[offset..offset + 8].copy_from_slice(&u64::MAX.to_be_bytes());
     blob[offset + 8..offset + 16].copy_from_slice(&2u64.to_be_bytes());
     assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn extracts_reserved_memory_child_regions() {
+    let blob = synthetic_tree();
+    let info = unsafe { fdt::inspect(blob.as_ptr() as usize) }.expect("synthetic FDT should parse");
+    assert_eq!(info.reserved_range_count, 1);
+    assert_eq!(info.reserved_ranges[0].base, 0x4100_0000);
+    assert_eq!(info.reserved_ranges[0].size, 0x1000);
 }
