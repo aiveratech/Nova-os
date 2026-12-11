@@ -197,12 +197,39 @@ pub fn free_pages(pointer: *mut u8, count: usize) -> bool {
     for index in first..first + count {
         if !unsafe { PAGE_ALLOCATED[index] } || unsafe { PAGE_FRAMES[index] == 0 } { return false; }
     }
-    // Validate the complete run before mutating any mapping.
-    for index in first..first + count {
+    // Preflight the entire physical batch before changing virtual mappings.
+    let frames = unsafe {
+        core::slice::from_raw_parts(core::ptr::addr_of!(PAGE_FRAMES[first]), count)
+    };
+    if !crate::frame::can_free_many(frames) { return false; }
+    let mut remapped = 0usize;
+    while remapped < count {
+        let index = first + remapped;
         let va = base + index * PAGE_SIZE;
-        let frame = unsafe { PAGE_FRAMES[index] };
-        if !crate::mmu::map_page(va as u64, va as u64, true, true) { return false; }
-        if !crate::frame::free(frame) { return false; }
+        if !crate::mmu::map_page(va as u64, va as u64, true, true) {
+            // Restore every mapping already changed; ownership remains untouched.
+            while remapped > 0 {
+                remapped -= 1;
+                let rollback_index = first + remapped;
+                let rollback_va = base + rollback_index * PAGE_SIZE;
+                let rollback_frame = unsafe { PAGE_FRAMES[rollback_index] };
+                let _ = crate::mmu::map_page(rollback_va as u64, rollback_frame, true, false);
+            }
+            return false;
+        }
+        remapped += 1;
+    }
+    // Frame operations are serialized by the page-heap lock in this single-core
+    // kernel; the preflight guarantees capacity and ownership for the whole batch.
+    if !crate::frame::free_many(frames) {
+        for index in first..first + count {
+            let va = base + index * PAGE_SIZE;
+            let frame = unsafe { PAGE_FRAMES[index] };
+            let _ = crate::mmu::map_page(va as u64, frame, true, false);
+        }
+        return false;
+    }
+    for index in first..first + count {
         unsafe {
             PAGE_FRAMES[index] = 0;
             PAGE_ALLOCATED[index] = false;
