@@ -1,3 +1,7 @@
+#
+extern crate std;
+use std::vec::Vec;
+
 #[path = "../src/fdt.rs"]
 mod fdt;
 
@@ -24,7 +28,7 @@ fn prop(out: &mut Vec<u8>, name_offset: u32, value: &[u8]) {
 fn be(value: u32) -> [u8; 4] { value.to_be_bytes() }
 
 fn synthetic_tree() -> Vec<u8> {
-    let strings = b"#address-cells\\0#size-cells\\0reg\\0device_type\\0";
+    let strings = b"#address-cells\0#size-cells\0reg\0device_type\0";
     let address_cells = 0u32;
     let size_cells = 15u32;
     let reg = 27u32;
@@ -42,7 +46,7 @@ fn synthetic_tree() -> Vec<u8> {
     reg_value.extend_from_slice(&0x4000_0000u64.to_be_bytes());
     reg_value.extend_from_slice(&0x2000_0000u64.to_be_bytes());
     prop(&mut structure, reg, &reg_value);
-    prop(&mut structure, device_type, b"memory\\0");
+    prop(&mut structure, device_type, b"memory\0");
     push_u32(&mut structure, END_NODE);
     push_u32(&mut structure, END_NODE);
     push_u32(&mut structure, END);
