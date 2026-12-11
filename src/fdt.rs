@@ -230,7 +230,8 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
             }
             FDT_NOP => {}
             FDT_END => {
-                if depth != 0 || memory_nodes == 0 || memory_size == 0 { return None; }
+                // FDT_END must be the final token in the declared structure block.
+                if cursor != structure.len() || depth != 0 || memory_nodes == 0 || memory_size == 0 { return None; }
                 return Some(Info { total_size, version, memory_nodes, memory_range_count, memory_ranges, reserved_range_count, reserved_ranges, memory_base, memory_size });
             }
             _ => return None,
