@@ -1,6 +1,7 @@
 //! Minimal identity-mapped AArch64 EL1 MMU setup for QEMU virt.
 //! Uses a 39-bit VA space, 4 KiB pages and 2 MiB L2 blocks.
 use core::arch::asm;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 const ENTRIES: usize = 512;
 const PAGE_SIZE: u64 = 4096;
@@ -27,10 +28,20 @@ static mut L3_POOL: [Table; L3_TABLE_COUNT] = [EMPTY_TABLE; L3_TABLE_COUNT];
 static mut L3_USED: [bool; L3_TABLE_COUNT] = [false; L3_TABLE_COUNT];
 static mut RAM_BASE: u64 = 0;
 static mut RAM_END: u64 = 0;
+static MMU_LOCK: AtomicBool = AtomicBool::new(false);
+struct MmuGuard;
+impl Drop for MmuGuard { fn drop(&mut self) { MMU_LOCK.store(false, Ordering::Release); } }
+fn lock_mmu() -> MmuGuard {
+    while MMU_LOCK.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        core::hint::spin_loop();
+    }
+    MmuGuard
+}
 
 /// Construct identity mappings for QEMU virt and enable EL1 stage-1 translation.
 /// This is an initial board-specific map, not yet a general device-tree mapper.
 pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
+    let _guard = lock_mmu();
     let l1 = core::ptr::addr_of_mut!(L1.0) as *mut u64;
     let device_l2 = core::ptr::addr_of_mut!(DEVICE_L2.0) as *mut u64;
     let ram_l2 = core::ptr::addr_of_mut!(RAM_L2.0) as *mut u64;
@@ -133,6 +144,7 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
 /// Resolve a virtual address through the active bootstrap tables.
 /// The current mapper uses 2 MiB L2 block descriptors only.
 pub fn translate(virtual_address: u64) -> Option<u64> {
+    let _guard = lock_mmu();
     let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;
     let l2_index = ((virtual_address >> 21) & 0x1ff) as usize;
     unsafe {
@@ -205,6 +217,7 @@ unsafe fn l3_table_for(virtual_address: u64) -> Option<*mut u64> {
 
 /// Map a 4 KiB RAM virtual page to a physical page.
 pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, executable: bool) -> bool {
+    let _guard = lock_mmu();
     if virtual_address % PAGE_SIZE != 0 || physical_address % PAGE_SIZE != 0
         || virtual_address >= (1u64 << 39) || physical_address >= (1u64 << 40)
     { return false; }
@@ -223,6 +236,7 @@ pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, exe
 
 /// Remove a 4 KiB RAM virtual mapping. The empty L3 table remains reserved for reuse.
 pub fn unmap_page(virtual_address: u64) -> bool {
+    let _guard = lock_mmu();
     if virtual_address % PAGE_SIZE != 0 || virtual_address >= (1u64 << 39) { return false; }
     unsafe {
         let Some(table) = l3_table_for(virtual_address) else { return false; };
