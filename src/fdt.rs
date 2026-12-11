@@ -172,6 +172,9 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 if depth == 0 { return None; }
                 let node = nodes[depth - 1];
                 if node.has_reg {
+                    if (node.is_memory || node.is_reserved_region)
+                        && (node.parent_address_cells == 0 || node.parent_address_cells > 2
+                            || node.parent_size_cells == 0 || node.parent_size_cells > 2) { return None; }
                     if node.reg_len == 0 && (node.is_memory || node.is_reserved_region) { return None; }
                     let reg_end = node.reg_offset.checked_add(node.reg_len)?;
                     let value = structure.get(node.reg_offset..reg_end)?;
@@ -201,7 +204,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 if prop_name == b"#address-cells" {
                     if len != 4 { return None; }
                     let n = be32(value, 0)?;
-                    if n > 2 { return None; }
+                    if n > 4 { return None; }
                     nodes[depth - 1].address_cells = n;
                 } else if prop_name == b"#size-cells" {
                     if len != 4 { return None; }
