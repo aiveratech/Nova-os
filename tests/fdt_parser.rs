@@ -71,3 +71,29 @@ fn accepts_three_cell_pci_and_reg_before_device_type() {
     assert_eq!(info.memory_base, 0x4000_0000);
     assert_eq!(info.memory_size, 0x2000_0000);
 }
+
+
+fn ram_reg_offset(blob: &[u8]) -> usize {
+    let mut pattern = Vec::new();
+    pattern.extend_from_slice(&0x4000_0000u64.to_be_bytes());
+    pattern.extend_from_slice(&0x2000_0000u64.to_be_bytes());
+    blob.windows(pattern.len()).position(|window| window == pattern.as_slice())
+        .expect("RAM reg tuple must exist in synthetic tree")
+}
+
+#[test]
+fn rejects_zero_sized_ram_region() {
+    let mut blob = synthetic_tree();
+    let offset = ram_reg_offset(&blob);
+    blob[offset + 8..offset + 16].copy_from_slice(&0u64.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn rejects_overflowing_ram_region() {
+    let mut blob = synthetic_tree();
+    let offset = ram_reg_offset(&blob);
+    blob[offset..offset + 8].copy_from_slice(&u64::MAX.to_be_bytes());
+    blob[offset + 8..offset + 16].copy_from_slice(&2u64.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
