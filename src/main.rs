@@ -72,16 +72,30 @@ pub extern "C" fn rust_main() -> ! {
             if allocator_ready {
                 uart.write_str("Physical frame allocator: ready\n");
                 let mut reserved_exclusion_ok = true;
-                for region in &info.reserved_ranges[..info.reserved_range_count] {
-                    let Some(region_end) = region.base.checked_add(region.size) else { reserved_exclusion_ok = false; break; };
-                    let mut candidate = region.base.saturating_add(4095) & !4095;
-                    let aligned_end = region_end & !4095;
-                    while candidate < aligned_end {
-                        if frame::is_managed_frame(candidate) { reserved_exclusion_ok = false; break; }
-                        let Some(next) = candidate.checked_add(4096) else { reserved_exclusion_ok = false; break; };
+                let mut verify_excluded_region = |base: u64, size: u64| -> bool {
+                    let Some(region_end) = base.checked_add(size) else { return false; };
+                    if size == 0 { return false; }
+                    let mut candidate = base & !4095;
+                    while candidate < region_end {
+                        if frame::is_managed_frame(candidate) { return false; }
+                        let Some(next) = candidate.checked_add(4096) else { return false; };
                         candidate = next;
                     }
-                    if !reserved_exclusion_ok { break; }
+                    true
+                };
+                for region in &info.reserved_ranges[..info.reserved_range_count] {
+                    if !verify_excluded_region(region.base, region.size) { reserved_exclusion_ok = false; break; }
+                }
+                if reserved_exclusion_ok && kernel_reserved_end > 0 {
+                    reserved_exclusion_ok = verify_excluded_region(0, kernel_reserved_end);
+                }
+                if reserved_exclusion_ok {
+                    reserved_exclusion_ok = verify_excluded_region(dtb_ptr as u64, info.total_size as u64);
+                }
+                if reserved_exclusion_ok {
+                    if let Some(window) = heap_window {
+                        reserved_exclusion_ok = verify_excluded_region(window.base, window.size);
+                    }
                 }
                 if reserved_exclusion_ok {
                     uart.write_str("Reserved memory frame exclusion: passed\\n");
