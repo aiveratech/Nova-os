@@ -16,7 +16,7 @@ jobs:
       - name: Install Rust target
         run: |
           rustup toolchain install stable --profile minimal
-          rustup target add aarch64-unknown-none
+          rustup target add aarch64-unknown-none x86_64-unknown-linux-gnu
 
       - name: Install QEMU
         run: |
@@ -24,7 +24,7 @@ jobs:
           sudo apt-get install -y qemu-system-arm
 
       - name: Test FDT parser on host
-        run: cargo test --test fdt_parser
+        run: cargo test --target x86_64-unknown-linux-gnu --test fdt_parser
 
       - name: Build kernel
         run: cargo build --release
