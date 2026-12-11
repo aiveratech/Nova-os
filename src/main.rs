@@ -182,6 +182,16 @@ pub extern "C" fn rust_main() -> ! {
                             } else {
                                 uart.write_str("MMU map/unmap: failed\n");
                             }
+                            let overwrite_pa = info.memory_base + 0x0060_0000;
+                            let overwrite_ok = mmu::map_page(test_va, overwrite_pa, true, false)
+                                && mmu::translate(test_va) == Some(overwrite_pa)
+                                && mmu::map_page(test_va, test_va, true, true)
+                                && mmu::translate(test_va) == Some(test_va);
+                            if overwrite_ok {
+                                uart.write_str("MMU mapping replacement consistency: passed\n");
+                            } else {
+                                uart.write_str("MMU mapping replacement consistency: failed\n");
+                            }
                             let dynamic_va = info.memory_base + 0x0030_0000;
                             let dynamic_pa = info.memory_base + 0x0050_0000;
                             let dynamic_map = mmu::map_page(dynamic_va, dynamic_pa, true, false);
