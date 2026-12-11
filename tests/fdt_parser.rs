@@ -1,0 +1,70 @@
+#[path = "../src/fdt.rs"]
+mod fdt;
+
+const BEGIN_NODE: u32 = 1;
+const END_NODE: u32 = 2;
+const PROP: u32 = 3;
+const END: u32 = 9;
+
+fn push_u32(out: &mut Vec<u8>, value: u32) { out.extend_from_slice(&value.to_be_bytes()); }
+fn pad4(out: &mut Vec<u8>) { while out.len() % 4 != 0 { out.push(0); } }
+fn begin_node(out: &mut Vec<u8>, name: &str) {
+    push_u32(out, BEGIN_NODE);
+    out.extend_from_slice(name.as_bytes());
+    out.push(0);
+    pad4(out);
+}
+fn prop(out: &mut Vec<u8>, name_offset: u32, value: &[u8]) {
+    push_u32(out, PROP);
+    push_u32(out, value.len() as u32);
+    push_u32(out, name_offset);
+    out.extend_from_slice(value);
+    pad4(out);
+}
+fn be(value: u32) -> [u8; 4] { value.to_be_bytes() }
+
+fn synthetic_tree() -> Vec<u8> {
+    let strings = b"#address-cells\\0#size-cells\\0reg\\0device_type\\0";
+    let address_cells = 0u32;
+    let size_cells = 15u32;
+    let reg = 27u32;
+    let device_type = 31u32;
+    let mut structure = Vec::new();
+    begin_node(&mut structure, "");
+    prop(&mut structure, address_cells, &be(2));
+    prop(&mut structure, size_cells, &be(2));
+    begin_node(&mut structure, "pcie@0");
+    prop(&mut structure, address_cells, &be(3));
+    prop(&mut structure, size_cells, &be(2));
+    push_u32(&mut structure, END_NODE);
+    begin_node(&mut structure, "ram-bank");
+    let mut reg_value = Vec::new();
+    reg_value.extend_from_slice(&0x4000_0000u64.to_be_bytes());
+    reg_value.extend_from_slice(&0x2000_0000u64.to_be_bytes());
+    prop(&mut structure, reg, &reg_value);
+    prop(&mut structure, device_type, b"memory\\0");
+    push_u32(&mut structure, END_NODE);
+    push_u32(&mut structure, END_NODE);
+    push_u32(&mut structure, END);
+    let struct_offset = 56usize;
+    let strings_offset = struct_offset + structure.len();
+    let total_size = strings_offset + strings.len();
+    let mut blob = Vec::with_capacity(total_size);
+    for value in [0xd00d_feed, total_size as u32, struct_offset as u32, strings_offset as u32, 40, 17, 16, 0, strings.len() as u32, structure.len() as u32] {
+        push_u32(&mut blob, value);
+    }
+    blob.extend_from_slice(&[0; 16]);
+    blob.extend_from_slice(&structure);
+    blob.extend_from_slice(strings);
+    blob
+}
+
+#[test]
+fn accepts_three_cell_pci_and_reg_before_device_type() {
+    let blob = synthetic_tree();
+    let info = unsafe { fdt::inspect(blob.as_ptr() as usize) }.expect("synthetic FDT should parse");
+    assert_eq!(info.memory_nodes, 1);
+    assert_eq!(info.memory_range_count, 1);
+    assert_eq!(info.memory_base, 0x4000_0000);
+    assert_eq!(info.memory_size, 0x2000_0000);
+}
