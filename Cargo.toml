@@ -1,3 +1,8 @@
+[[bin]]
+name = "nova-kernel"
+path = "src/main.rs"
+test = false
+
 [package]
 name = "nova-kernel"
 version = "0.1.0"
