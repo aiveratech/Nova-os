@@ -121,6 +121,22 @@ pub extern "C" fn rust_main() -> ! {
                 } else {
                     uart.write_str("Frame batch release atomicity: failed\n");
                 }
+                let mut stress_frames = [0u64; 32];
+                let mut stress_count = 0usize;
+                while stress_count < stress_frames.len() {
+                    match frame::allocate() {
+                        Some(address) => { stress_frames[stress_count] = address; stress_count += 1; }
+                        None => break,
+                    }
+                }
+                let stress_ok = stress_count == stress_frames.len()
+                    && frame::free_many(&stress_frames)
+                    && !frame::free_many(&stress_frames);
+                if stress_ok {
+                    uart.write_str("Frame allocator batch stress: passed\n");
+                } else {
+                    uart.write_str("Frame allocator batch stress: failed\n");
+                }
                 let h1 = heap::allocate(128, 16);
                 let h2 = heap::allocate(256, 64);
                 let invalid_align = heap::allocate(16, 3);
