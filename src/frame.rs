@@ -1,5 +1,6 @@
 //! Allocation-free physical page-frame allocator (4 KiB frames).
 use crate::fdt::Region;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 const FRAME_SIZE: u64 = 4096;
 const MAX_USABLE_RANGES: usize = 152;
@@ -17,6 +18,13 @@ static mut NEXT_FRAME: u64 = 0;
 static mut FREED: [u64; MAX_FREED_FRAMES] = [0; MAX_FREED_FRAMES];
 static mut FREED_COUNT: usize = 0;
 static mut ALLOCATED_BITMAP: [u64; ALLOCATION_BITMAP_WORDS] = [0; ALLOCATION_BITMAP_WORDS];
+static FRAME_LOCK: AtomicBool = AtomicBool::new(false);
+struct FrameGuard;
+impl Drop for FrameGuard { fn drop(&mut self) { FRAME_LOCK.store(false, Ordering::Release); } }
+fn lock_frames() -> FrameGuard {
+    while FRAME_LOCK.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() { core::hint::spin_loop(); }
+    FrameGuard
+}
 
 /// Build usable spans from every discovered RAM range, subtracting the kernel,
 /// DTB and all /reserved-memory regions. Released frames use a bounded free stack.
@@ -166,6 +174,7 @@ unsafe fn set_allocated(index: usize, allocated: bool) {
 
 /// Return one tracked 4 KiB physical frame.
 pub fn allocate() -> Option<u64> {
+    let _guard = lock_frames();
     unsafe {
         let frame = if FREED_COUNT > 0 {
             FREED_COUNT -= 1;
@@ -195,24 +204,29 @@ pub fn allocate() -> Option<u64> {
 
 /// Check whether a complete frame batch can be released without mutation.
 /// The allocator is currently single-core; callers must serialize frame operations.
-pub fn can_free_many(frames: &[u64]) -> bool {
-    unsafe {
-        if frames.is_empty() || frames.len() > MAX_FREED_FRAMES - FREED_COUNT { return false; }
-        for (position, frame) in frames.iter().enumerate() {
-            let Some(index) = frame_index(*frame) else { return false; };
-            if !is_allocated(index) { return false; }
-            for earlier in &frames[..position] {
-                if earlier == frame { return false; }
-            }
+unsafe fn validate_free_many(frames: &[u64]) -> bool {
+    if frames.is_empty() || frames.len() > MAX_FREED_FRAMES - FREED_COUNT { return false; }
+    for (position, frame) in frames.iter().enumerate() {
+        let Some(index) = frame_index(*frame) else { return false; };
+        if !is_allocated(index) { return false; }
+        for earlier in &frames[..position] {
+            if earlier == frame { return false; }
         }
-        true
     }
+    true
+}
+
+/// Check whether a complete frame batch can be released without mutation.
+pub fn can_free_many(frames: &[u64]) -> bool {
+    let _guard = lock_frames();
+    unsafe { validate_free_many(frames) }
 }
 
 /// Release a complete batch atomically after validating every frame and capacity.
 pub fn free_many(frames: &[u64]) -> bool {
-    if !can_free_many(frames) { return false; }
+    let _guard = lock_frames();
     unsafe {
+        if !validate_free_many(frames) { return false; }
         for frame in frames {
             let index = match frame_index(*frame) { Some(value) => value, None => return false };
             set_allocated(index, false);
@@ -229,6 +243,7 @@ pub fn free(frame: u64) -> bool {
 }
 
 pub fn available_frames() -> u64 {
+    let _guard = lock_frames();
     unsafe {
         let mut total = FREED_COUNT as u64;
         for i in RANGE_INDEX..USABLE_COUNT {
