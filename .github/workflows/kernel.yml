@@ -23,6 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-arm
 
+      - name: Test FDT parser on host
+        run: cargo test --test fdt_parser
+
       - name: Build kernel
         run: cargo build --release
 
