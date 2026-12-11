@@ -1,4 +1,5 @@
 //! Allocation-free, bounds-checked Flattened Device Tree reader.
+use core::option::Option::{None, Some};
 const FDT_MAGIC: u32 = 0xd00d_feed;
 const FDT_BEGIN_NODE: u32 = 1;
 const FDT_END_NODE: u32 = 2;
