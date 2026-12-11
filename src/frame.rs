@@ -71,7 +71,7 @@ pub unsafe fn init(
         merged_count += 1;
     }
 
-    let mut exclusions = [Region::default(); 18];
+    let mut exclusions = [Region::default(); 19];
     let mut exclusion_count = 0usize;
     if kernel_end > 0 {
         exclusions[exclusion_count] = Region { base: 0, size: kernel_end };
@@ -170,6 +170,12 @@ unsafe fn set_allocated(index: usize, allocated: bool) {
     let word = &mut ALLOCATED_BITMAP[index / 64];
     let mask = 1u64 << (index % 64);
     if allocated { *word |= mask; } else { *word &= !mask; }
+}
+
+/// Report whether an aligned physical frame belongs to a managed RAM span.
+pub fn is_managed_frame(frame: u64) -> bool {
+    let _guard = lock_frames();
+    unsafe { frame_index(frame).is_some() }
 }
 
 /// Return one tracked 4 KiB physical frame.
