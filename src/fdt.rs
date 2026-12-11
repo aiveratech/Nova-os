@@ -22,9 +22,10 @@ struct Node {
     is_reserved_region: bool,
     reg_offset: usize,
     reg_len: usize,
+    has_reg: bool,
 }
 impl Node {
-    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false, is_reserved_parent: false, is_reserved_region: false, reg_offset: 0, reg_len: 0 };
+    const EMPTY: Self = Self { address_cells: 2, size_cells: 1, parent_address_cells: 2, parent_size_cells: 1, is_memory: false, is_reserved_parent: false, is_reserved_region: false, reg_offset: 0, reg_len: 0, has_reg: false };
 }
 pub struct Info {
     pub total_size: usize,
@@ -161,6 +162,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     is_reserved_region: inherited.is_reserved_parent,
                     reg_offset: 0,
                     reg_len: 0,
+                    has_reg: false,
                 };
                 if nodes[depth].is_memory { memory_nodes += 1; }
                 cursor = align4(cursor.checked_add(name_len)?.checked_add(1)?)?;
@@ -169,7 +171,8 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
             FDT_END_NODE => {
                 if depth == 0 { return None; }
                 let node = nodes[depth - 1];
-                if node.reg_len != 0 {
+                if node.has_reg {
+                    if node.reg_len == 0 && (node.is_memory || node.is_reserved_region) { return None; }
                     let reg_end = node.reg_offset.checked_add(node.reg_len)?;
                     let value = structure.get(node.reg_offset..reg_end)?;
                     if node.is_memory {
@@ -213,9 +216,10 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     }
                 } else if prop_name == b"reg" {
                     let node = &mut nodes[depth - 1];
-                    if node.reg_len != 0 { return None; }
+                    if node.has_reg { return None; }
                     node.reg_offset = cursor;
                     node.reg_len = len;
+                    node.has_reg = true;
                 }
                 cursor = align4(value_end)?;
                 if cursor > structure.len() { return None; }
