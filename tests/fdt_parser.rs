@@ -202,7 +202,8 @@ fn rejects_structure_block_with_trailing_token_after_end() {
     blob.splice(strings_offset..strings_offset, [0, 0, 0, 4]);
     blob[36..40].copy_from_slice(&((structure_size + 4) as u32).to_be_bytes());
     blob[12..16].copy_from_slice(&((strings_offset + 4) as u32).to_be_bytes());
-    blob[4..8].copy_from_slice(&((blob.len()) as u32).to_be_bytes());
+    let total_size = blob.len() as u32;
+    blob[4..8].copy_from_slice(&total_size.to_be_bytes());
     assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
 }
 
@@ -224,6 +225,7 @@ fn rejects_misaligned_structure_offset() {
 #[test]
 fn rejects_structure_block_outside_total_size() {
     let mut blob = synthetic_tree();
-    blob[8..12].copy_from_slice(&((blob.len() as u32) - 4).to_be_bytes());
+    let invalid_offset = (blob.len() as u32) - 4;
+    blob[8..12].copy_from_slice(&invalid_offset.to_be_bytes());
     assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
 }
