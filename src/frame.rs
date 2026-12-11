@@ -3,7 +3,7 @@ use crate::fdt::Region;
 
 const FRAME_SIZE: u64 = 4096;
 const MAX_USABLE_RANGES: usize = 152;
-const MAX_FREED_FRAMES: usize = 256;
+const MAX_FREED_FRAMES: usize = 4096;
 const MAX_TRACKED_FRAMES: usize = 262_144;
 const ALLOCATION_BITMAP_WORDS: usize = MAX_TRACKED_FRAMES / 64;
 
@@ -193,18 +193,39 @@ pub fn allocate() -> Option<u64> {
     }
 }
 
-/// Release only a frame that is currently allocated by this allocator.
-/// Duplicate frees and never-issued frames are rejected by the allocation bitmap.
-pub fn free(frame: u64) -> bool {
+/// Check whether a complete frame batch can be released without mutation.
+/// The allocator is currently single-core; callers must serialize frame operations.
+pub fn can_free_many(frames: &[u64]) -> bool {
     unsafe {
-        if FREED_COUNT == MAX_FREED_FRAMES { return false; }
-        let Some(index) = frame_index(frame) else { return false; };
-        if !is_allocated(index) { return false; }
-        set_allocated(index, false);
-        FREED[FREED_COUNT] = frame;
-        FREED_COUNT += 1;
+        if frames.is_empty() || frames.len() > MAX_FREED_FRAMES - FREED_COUNT { return false; }
+        for (position, frame) in frames.iter().enumerate() {
+            let Some(index) = frame_index(*frame) else { return false; };
+            if !is_allocated(index) { return false; }
+            for earlier in &frames[..position] {
+                if earlier == frame { return false; }
+            }
+        }
         true
     }
+}
+
+/// Release a complete batch atomically after validating every frame and capacity.
+pub fn free_many(frames: &[u64]) -> bool {
+    if !can_free_many(frames) { return false; }
+    unsafe {
+        for frame in frames {
+            let index = match frame_index(*frame) { Some(value) => value, None => return false };
+            set_allocated(index, false);
+            FREED[FREED_COUNT] = *frame;
+            FREED_COUNT += 1;
+        }
+    }
+    true
+}
+
+/// Release only a frame that is currently allocated by this allocator.
+pub fn free(frame: u64) -> bool {
+    free_many(core::slice::from_ref(&frame))
 }
 
 pub fn available_frames() -> u64 {
