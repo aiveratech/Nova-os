@@ -80,6 +80,7 @@ jobs:
           grep -q "MMU unmap_page: passed" boot.log
           grep -q "MMU mapping restore: passed" boot.log
           grep -q "MMU mapping replacement consistency: passed" boot.log
+          grep -q "MMU invalid physical frame rejection: passed" boot.log
           grep -q "MMU dynamic L3 split: passed" boot.log
           grep -q "MMU dynamic map/unmap: passed" boot.log
           grep -q "Frame allocator + MMU: passed" boot.log
