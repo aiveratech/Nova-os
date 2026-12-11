@@ -267,6 +267,26 @@ pub extern "C" fn rust_main() -> ! {
                                 } else {
                                     uart.write_str("Rust GlobalAlloc: failed\n");
                                 }
+                                let small_layout = alloc::alloc::Layout::from_size_align(48, 16).unwrap();
+                                let small_a = unsafe { alloc::alloc::alloc(small_layout) };
+                                let small_b = unsafe { alloc::alloc::alloc(small_layout) };
+                                let same_slab = !small_a.is_null() && !small_b.is_null()
+                                    && (small_a as usize & !4095) == (small_b as usize & !4095)
+                                    && small_a != small_b
+                                    && (small_a as usize) % 16 == 0 && (small_b as usize) % 16 == 0;
+                                if !small_a.is_null() { unsafe { alloc::alloc::dealloc(small_a, small_layout); } }
+                                if !small_b.is_null() { unsafe { alloc::alloc::dealloc(small_b, small_layout); } }
+                                let small_reused = unsafe { alloc::alloc::alloc(small_layout) };
+                                let slab_reuse_ok = !small_reused.is_null()
+                                    && ((!small_a.is_null() && small_reused == small_a)
+                                        || (!small_b.is_null() && small_reused == small_b));
+                                if !small_reused.is_null() { unsafe { alloc::alloc::dealloc(small_reused, small_layout); } }
+                                if same_slab && slab_reuse_ok {
+                                    uart.write_str("Slab small-object packing: passed\n");
+                                    uart.write_str("Slab slot reuse: passed\n");
+                                } else {
+                                    uart.write_str("Slab allocator: failed\n");
+                                }
                             } else {
                                 uart.write_str("Dynamic page-backed heap: failed\n");
                             }
