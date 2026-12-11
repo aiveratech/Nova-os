@@ -222,6 +222,10 @@ pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, exe
         || virtual_address >= (1u64 << 39) || physical_address >= (1u64 << 40)
     { return false; }
     unsafe {
+        let ram_base = core::ptr::read_volatile(core::ptr::addr_of!(RAM_BASE));
+        let ram_end = core::ptr::read_volatile(core::ptr::addr_of!(RAM_END));
+        let Some(physical_end) = physical_address.checked_add(PAGE_SIZE) else { return false; };
+        if physical_address < ram_base || physical_end > ram_end { return false; }
         let Some(table) = l3_table_for(virtual_address) else { return false; };
         let index = ((virtual_address >> 12) & 0x1ff) as usize;
         let mut descriptor = (physical_address & 0x0000_ffff_ffff_f000)
