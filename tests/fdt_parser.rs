@@ -116,3 +116,27 @@ fn extracts_reserved_memory_child_regions() {
     assert_eq!(info.reserved_ranges[0].base, 0x4100_0000);
     assert_eq!(info.reserved_ranges[0].size, 0x1000);
 }
+
+
+#[test]
+fn rejects_duplicate_reg_property_on_memory_node() {
+    let mut blob = synthetic_tree();
+    let marker = [
+        0, 0, 0, PROP as u8,
+        0, 0, 0, 16,
+        0, 0, 0, 27,
+    ];
+    let offset = blob.windows(marker.len())
+        .position(|window| window == marker)
+        .expect("RAM reg property header must exist");
+    let property_end = offset + 12 + 16;
+    let duplicate = blob[offset..property_end].to_vec();
+    blob.splice(property_end..property_end, duplicate);
+    let struct_size = u32::from_be_bytes(blob[36..40].try_into().unwrap()) + 28;
+    blob[36..40].copy_from_slice(&struct_size.to_be_bytes());
+    let strings_offset = u32::from_be_bytes(blob[12..16].try_into().unwrap()) + 28;
+    blob[12..16].copy_from_slice(&strings_offset.to_be_bytes());
+    let total_size = u32::from_be_bytes(blob[4..8].try_into().unwrap()) + 28;
+    blob[4..8].copy_from_slice(&total_size.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
