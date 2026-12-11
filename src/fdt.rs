@@ -201,7 +201,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                 if prop_name == b"#address-cells" {
                     if len != 4 { return None; }
                     let n = be32(value, 0)?;
-                    if n > 4 { return None; }
+                    if n > 2 { return None; }
                     nodes[depth - 1].address_cells = n;
                 } else if prop_name == b"#size-cells" {
                     if len != 4 { return None; }
@@ -210,7 +210,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     nodes[depth - 1].size_cells = n;
                 } else if prop_name == b"device_type" {
                     // Some valid trees name RAM nodes generically; device_type is authoritative.
-                    if value == b"memory\\0" && !nodes[depth - 1].is_memory {
+                    if value == b"memory\0" && !nodes[depth - 1].is_memory {
                         nodes[depth - 1].is_memory = true;
                         memory_nodes += 1;
                     }
