@@ -63,6 +63,24 @@ fn append_memory_regions(value: &[u8], address_cells: u32, size_cells: u32, rang
     Some(())
 }
 
+fn append_memreserve_map(blob: &[u8], offset: usize, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<()> {
+    if offset < 40 || offset % 8 != 0 || offset >= blob.len() { return None; }
+    let mut cursor = offset;
+    loop {
+        let end = cursor.checked_add(16)?;
+        let entry = blob.get(cursor..end)?;
+        let address = ((be32(entry, 0)? as u64) << 32) | be32(entry, 4)? as u64;
+        let size = ((be32(entry, 8)? as u64) << 32) | be32(entry, 12)? as u64;
+        cursor = end;
+        if address == 0 && size == 0 { return Some(()); }
+        if size == 0 || address.checked_add(size).is_none() || *count == ranges.len() {
+            return None;
+        }
+        ranges[*count] = Region { base: address, size };
+        *count += 1;
+    }
+}
+
 fn append_reserved_regions(value: &[u8], address_cells: u32, size_cells: u32, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<()> {
     let address_bytes = (address_cells as usize).checked_mul(4)?;
     let size_bytes = (size_cells as usize).checked_mul(4)?;
@@ -89,6 +107,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let total_size = be32(header, 4)? as usize;
     let struct_offset = be32(header, 8)? as usize;
     let strings_offset = be32(header, 12)? as usize;
+    let reserve_offset = be32(header, 16)? as usize;
     let version = be32(header, 20)? as usize;
     let strings_size = be32(header, 32)? as usize;
     let struct_size = be32(header, 36)? as usize;
@@ -109,6 +128,7 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let mut memory_range_count = 0usize;
     let mut reserved_ranges = [Region::default(); MAX_RESERVED_RANGES];
     let mut reserved_range_count = 0usize;
+    append_memreserve_map(blob, reserve_offset, &mut reserved_ranges, &mut reserved_range_count)?;
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
