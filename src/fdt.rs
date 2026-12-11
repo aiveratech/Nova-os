@@ -184,6 +184,12 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
                     let n = be32(value, 0)?;
                     if n > 2 { return None; }
                     nodes[depth - 1].size_cells = n;
+                } else if prop_name == b"device_type" {
+                    // Some valid trees name RAM nodes generically; device_type is authoritative.
+                    if value == b"memory\\0" && !nodes[depth - 1].is_memory {
+                        nodes[depth - 1].is_memory = true;
+                        memory_nodes += 1;
+                    }
                 } else if prop_name == b"reg" && nodes[depth - 1].is_memory {
                     let node = nodes[depth - 1];
                     append_memory_regions(value, node.parent_address_cells, node.parent_size_cells, &mut memory_ranges, &mut memory_range_count)?;
