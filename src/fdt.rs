@@ -63,11 +63,12 @@ fn append_memory_regions(value: &[u8], address_cells: u32, size_cells: u32, rang
     Some(())
 }
 
-fn append_memreserve_map(blob: &[u8], offset: usize, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<()> {
-    if offset < 40 || offset % 8 != 0 || offset >= blob.len() { return None; }
+fn append_memreserve_map(blob: &[u8], offset: usize, limit: usize, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<()> {
+    if offset < 40 || offset % 8 != 0 || limit > blob.len() || offset >= limit { return None; }
     let mut cursor = offset;
     loop {
         let end = cursor.checked_add(16)?;
+        if end > limit { return None; }
         let entry = blob.get(cursor..end)?;
         let address = ((be32(entry, 0)? as u64) << 32) | be32(entry, 4)? as u64;
         let size = ((be32(entry, 8)? as u64) << 32) | be32(entry, 12)? as u64;
@@ -128,7 +129,8 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let mut memory_range_count = 0usize;
     let mut reserved_ranges = [Region::default(); MAX_RESERVED_RANGES];
     let mut reserved_range_count = 0usize;
-    append_memreserve_map(blob, reserve_offset, &mut reserved_ranges, &mut reserved_range_count)?;
+    // The reservation map must terminate before the structure block begins.
+    append_memreserve_map(blob, reserve_offset, struct_offset, &mut reserved_ranges, &mut reserved_range_count)?;
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
