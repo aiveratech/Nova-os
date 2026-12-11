@@ -167,3 +167,29 @@ fn rejects_unknown_structure_token() {
     blob[structure_offset..structure_offset + 4].copy_from_slice(&0xfeed_beefu32.to_be_bytes());
     assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
 }
+
+
+#[test]
+fn rejects_missing_memreserve_terminator() {
+    let mut blob = synthetic_tree();
+    // The reservation map starts at byte 40; its terminator occupies bytes 40..56.
+    blob[40..48].copy_from_slice(&0x4000_0000u64.to_be_bytes());
+    blob[48..56].copy_from_slice(&0x1000u64.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn rejects_zero_sized_memreserve_entry() {
+    let mut blob = synthetic_tree();
+    blob[40..48].copy_from_slice(&0x4000_0000u64.to_be_bytes());
+    // Size remains zero: this is not a valid terminator because address is nonzero.
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn rejects_overflowing_memreserve_entry() {
+    let mut blob = synthetic_tree();
+    blob[40..48].copy_from_slice(&u64::MAX.to_be_bytes());
+    blob[48..56].copy_from_slice(&2u64.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
