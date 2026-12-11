@@ -193,3 +193,37 @@ fn rejects_overflowing_memreserve_entry() {
     blob[48..56].copy_from_slice(&2u64.to_be_bytes());
     assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
 }
+
+#[test]
+fn rejects_structure_block_with_trailing_token_after_end() {
+    let mut blob = synthetic_tree();
+    let structure_size = u32::from_be_bytes(blob[36..40].try_into().unwrap()) as usize;
+    let strings_offset = u32::from_be_bytes(blob[12..16].try_into().unwrap()) as usize;
+    blob.splice(strings_offset..strings_offset, [0, 0, 0, 4]);
+    blob[36..40].copy_from_slice(&((structure_size + 4) as u32).to_be_bytes());
+    blob[12..16].copy_from_slice(&((strings_offset + 4) as u32).to_be_bytes());
+    blob[4..8].copy_from_slice(&((blob.len()) as u32).to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn rejects_structure_block_overlapping_strings_block() {
+    let mut blob = synthetic_tree();
+    let structure_offset = u32::from_be_bytes(blob[8..12].try_into().unwrap());
+    blob[12..16].copy_from_slice(&(structure_offset + 4).to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn rejects_misaligned_structure_offset() {
+    let mut blob = synthetic_tree();
+    blob[8..12].copy_from_slice(&57u32.to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
+
+#[test]
+fn rejects_structure_block_outside_total_size() {
+    let mut blob = synthetic_tree();
+    blob[8..12].copy_from_slice(&((blob.len() as u32) - 4).to_be_bytes());
+    assert!(unsafe { fdt::inspect(blob.as_ptr() as usize) }.is_none());
+}
