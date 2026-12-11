@@ -104,6 +104,23 @@ pub extern "C" fn rust_main() -> ! {
                     }
                     None => uart.write_str("Frame free/reuse: skipped\n"),
                 }
+                let batch_a = frame::allocate();
+                let batch_b = frame::allocate();
+                let batch_ok = match (batch_a, batch_b) {
+                    (Some(a), Some(b)) => {
+                        let batch = [a, b];
+                        let preflight = frame::can_free_many(&batch);
+                        let released = frame::free_many(&batch);
+                        let duplicate_rejected = !frame::free_many(&batch);
+                        preflight && released && duplicate_rejected
+                    }
+                    _ => false,
+                };
+                if batch_ok {
+                    uart.write_str("Frame batch release atomicity: passed\n");
+                } else {
+                    uart.write_str("Frame batch release atomicity: failed\n");
+                }
                 let h1 = heap::allocate(128, 16);
                 let h2 = heap::allocate(256, 64);
                 let invalid_align = heap::allocate(16, 3);
