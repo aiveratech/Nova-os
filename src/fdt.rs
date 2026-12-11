@@ -63,7 +63,7 @@ fn append_memory_regions(value: &[u8], address_cells: u32, size_cells: u32, rang
     Some(())
 }
 
-fn append_memreserve_map(blob: &[u8], offset: usize, limit: usize, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<()> {
+fn append_memreserve_map(blob: &[u8], offset: usize, limit: usize, ranges: &mut [Region; MAX_RESERVED_RANGES], count: &mut usize) -> Option<usize> {
     if offset < 40 || offset % 8 != 0 || limit > blob.len() || offset >= limit { return None; }
     let mut cursor = offset;
     loop {
@@ -73,7 +73,7 @@ fn append_memreserve_map(blob: &[u8], offset: usize, limit: usize, ranges: &mut 
         let address = ((be32(entry, 0)? as u64) << 32) | be32(entry, 4)? as u64;
         let size = ((be32(entry, 8)? as u64) << 32) | be32(entry, 12)? as u64;
         cursor = end;
-        if address == 0 && size == 0 { return Some(()); }
+        if address == 0 && size == 0 { return Some(cursor); }
         if size == 0 || address.checked_add(size).is_none() || *count == ranges.len() {
             return None;
         }
@@ -110,13 +110,19 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let strings_offset = be32(header, 12)? as usize;
     let reserve_offset = be32(header, 16)? as usize;
     let version = be32(header, 20)? as usize;
+    let last_comp_version = be32(header, 24)? as usize;
     let strings_size = be32(header, 32)? as usize;
     let struct_size = be32(header, 36)? as usize;
     if total_size < 40 || total_size > 16 * 1024 * 1024 { return None; }
+    // This reader consumes the v17 size fields; reject unsupported or inconsistent headers.
+    if version < 17 || last_comp_version > version || last_comp_version > 17 { return None; }
+    if struct_offset % 4 != 0 || reserve_offset % 8 != 0 { return None; }
     let blob = core::slice::from_raw_parts(address as *const u8, total_size);
     let struct_end = struct_offset.checked_add(struct_size)?;
     let strings_end = strings_offset.checked_add(strings_size)?;
-    if struct_offset < 40 || struct_end > total_size || strings_end > total_size { return None; }
+    if struct_offset < 40 || strings_offset < 40 || struct_end > total_size || strings_end > total_size { return None; }
+    // The structure and strings blocks are distinct regions in a valid FDT blob.
+    if struct_offset < strings_end && strings_offset < struct_end { return None; }
     let structure = blob.get(struct_offset..struct_end)?;
     let strings = blob.get(strings_offset..strings_end)?;
     let mut nodes = [Node::EMPTY; 64];
@@ -130,7 +136,9 @@ pub unsafe fn inspect(address: usize) -> Option<Info> {
     let mut reserved_ranges = [Region::default(); MAX_RESERVED_RANGES];
     let mut reserved_range_count = 0usize;
     // The reservation map must terminate before the structure block begins.
-    append_memreserve_map(blob, reserve_offset, struct_offset, &mut reserved_ranges, &mut reserved_range_count)?;
+    let reserve_end = append_memreserve_map(blob, reserve_offset, struct_offset, &mut reserved_ranges, &mut reserved_range_count)?;
+    // The reservation map must not alias the strings block either.
+    if reserve_offset < strings_end && strings_offset < reserve_end { return None; }
     while cursor.checked_add(4)? <= structure.len() {
         let token = be32(structure, cursor)?;
         cursor += 4;
