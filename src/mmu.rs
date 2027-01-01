@@ -215,7 +215,7 @@ unsafe fn l3_table_for(virtual_address: u64) -> Option<*mut u64> {
     core::ptr::write_volatile(l2.add(l2_index), (table as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC);
     core::arch::asm!(
         "dsb ishst",
-        "tlbi alle1is",
+        "tlbi vmalle1is",
         "dsb ish",
         "isb",
         options(nostack, preserves_flags)
