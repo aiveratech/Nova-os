@@ -308,3 +308,8 @@ pub fn is_enabled() -> bool {
     }
     (sctlr & 1) != 0
 }
+
+/// Return physical address of the bootstrap L1 table (ASID 0).
+pub fn bootstrap_l1_pa() -> u64 {
+    unsafe { core::ptr::addr_of!(L1.0) as u64 }
+}
