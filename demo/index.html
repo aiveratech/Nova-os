@@ -1,0 +1,44 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<title>nova-os · Live QEMU Demo</title>
+<style>
+body{margin:0;background:#0a0d12;color:#e6edf3;font:14px/1.5 ui-sans-serif,system-ui,sans-serif;display:flex;justify-content:center;padding:32px 16px}
+.wrap{width:100%;max-width:860px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+h1{margin:0;font-size:22px;letter-spacing:.02em}
+.badge{font-size:12px;color:#d98a5f;border:1px solid #8a4f31;padding:2px 10px;border-radius:99px;margin-left:8px}
+button{background:#c86d44;color:#fff;border:0;padding:10px 20px;border-radius:8px;font-weight:600;cursor:pointer;font-size:14px}
+button:disabled{opacity:.5;cursor:wait}
+.pills{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.pill{background:#121720;border:1px solid #222a36;border-radius:8px;padding:10px 12px;font-size:12px;color:#8b949e}
+.pill.ok{border-color:#2ea043;color:#56d364;background:#0f2014}
+pre{background:#06080c;border:1px solid #222a36;border-radius:10px;padding:16px;min-height:360px;max-height:540px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9;margin:0}
+</style></head><body><div class="wrap">
+<header><div><h1>nova-os<span class="badge">v0.1.0-alpha</span></h1>
+<div style="color:#8b949e;font-size:13px">AArch64 Rust Microkernel · Live QEMU virt Runner</div></div>
+<button id="btn" onclick="run()">&#9654; Run Nova-os</button></header>
+<div class="pills">
+<div class="pill" id="p1">EL0 Sandbox</div>
+<div class="pill" id="p2">Fault Trap EC=0x24</div>
+<div class="pill" id="p3">AI int8 Inference</div>
+<div class="pill" id="p4">3-Tick Watchdog</div>
+</div>
+<pre id="out">Hazır. "Run Nova-os" butonuna bas...</pre>
+</div><script>
+async function run(){
+  const btn=document.getElementById('btn'),out=document.getElementById('out');
+  ['p1','p2','p3','p4'].forEach(i=>document.getElementById(i).classList.remove('ok'));
+  out.textContent='[boot] Running qemu-system-aarch64 (virt, cortex-a57, 512M)... (~5s)\n';
+  btn.disabled=true;
+  try{
+    const r=await fetch('/run');
+    const j=await r.json();
+    const t=j.output||'';
+    out.textContent+=t+'\n';
+    if(t.includes('EL0 sandbox syscall write/exit: passed'))p1.classList.add('ok');
+    if(t.includes('EL0 fault isolation test: trapped'))p2.classList.add('ok');
+    if(t.includes('EL0 AI sandbox inference: passed'))p3.classList.add('ok');
+    if(t.includes('EL0 AI watchdog isolation: passed'))p4.classList.add('ok');
+  }catch(err){out.textContent+='ERR: '+err;}
+  btn.disabled=false;
+}
+</script></body></html>
