@@ -11,6 +11,7 @@ mod scheduler_demo;
 mod ai_sandbox;
 mod timer;
 mod asid;
+mod model;
 unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
@@ -387,6 +388,11 @@ pub extern "C" fn rust_main() -> ! {
     run_timer_test(&mut uart);
     run_watchdog_test(&mut uart);
     asid::run_isolation_test(&mut uart, 0x4000_0000);
+    if model::run_self_test() {
+        uart.write_str("Milestone 13 .nmod loader & 2-layer MLP: passed\n");
+    } else {
+        uart.write_str("Milestone 13 .nmod loader & 2-layer MLP: failed\n");
+    }
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
