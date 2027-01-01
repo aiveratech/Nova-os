@@ -113,3 +113,6 @@ jobs:
           grep -q "Timer IRQ test: passed" boot.log
           grep -q "EL0 watchdog test: preempted after 3 ticks" boot.log
           grep -q "EL0 AI watchdog isolation: passed" boot.log
+          grep -q "ASID isolation: task B blocked from task A page (EC=0x24)" boot.log
+          grep -q "ASID isolation: task A secret intact" boot.log
+          grep -q "Milestone 11 ASID address spaces: passed" boot.log
