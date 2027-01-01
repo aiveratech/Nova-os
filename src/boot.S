@@ -73,7 +73,7 @@ exception_vectors:
 .balign 128
     b lower_el_sync_entry
 .balign 128
-    b exception_vector_entry
+    b lower_el_irq_entry
 .balign 128
     b exception_vector_entry
 .balign 128
@@ -117,7 +117,7 @@ run_el0_sandbox:
 
     msr     ELR_EL1, x0
     msr     SP_EL0, x1
-    mov     x11, #0x3c0
+    mov     x11, #0x340
     msr     SPSR_EL1, x11
     isb
     eret
@@ -232,3 +232,34 @@ el1_irq_entry:
     add     sp, sp, #160
     eret
 .size el1_irq_entry, . - el1_irq_entry
+
+.section .text, "ax"
+.global lower_el_irq_entry
+.type lower_el_irq_entry, %function
+lower_el_irq_entry:
+    sub     sp, sp, #160
+    stp     x0,  x1,  [sp, #0]
+    stp     x2,  x3,  [sp, #16]
+    stp     x4,  x5,  [sp, #32]
+    stp     x6,  x7,  [sp, #48]
+    stp     x8,  x9,  [sp, #64]
+    stp     x10, x11, [sp, #80]
+    stp     x12, x13, [sp, #96]
+    stp     x14, x15, [sp, #112]
+    stp     x16, x17, [sp, #128]
+    stp     x18, x30, [sp, #144]
+    bl      lower_el_irq_handler
+    cbnz    x0, sandbox_return_to_el1
+    ldp     x0,  x1,  [sp, #0]
+    ldp     x2,  x3,  [sp, #16]
+    ldp     x4,  x5,  [sp, #32]
+    ldp     x6,  x7,  [sp, #48]
+    ldp     x8,  x9,  [sp, #64]
+    ldp     x10, x11, [sp, #80]
+    ldp     x12, x13, [sp, #96]
+    ldp     x14, x15, [sp, #112]
+    ldp     x16, x17, [sp, #128]
+    ldp     x18, x30, [sp, #144]
+    add     sp, sp, #160
+    eret
+.size lower_el_irq_entry, . - lower_el_irq_entry

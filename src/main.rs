@@ -381,6 +381,7 @@ pub extern "C" fn rust_main() -> ! {
     run_el0_isolation_tests(&mut uart);
     ai_sandbox::run_demo(&mut uart);
     run_timer_test(&mut uart);
+    run_watchdog_test(&mut uart);
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
@@ -532,4 +533,45 @@ fn run_timer_test(uart: &mut Uart) {
     uart.write_str("Timer IRQ ticks: ");
     uart.write_dec(timer::ticks() as usize);
     uart.write_str("\nTimer IRQ test: passed\n");
+}
+
+static WATCHDOG_LIMIT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(u64::MAX);
+
+#[no_mangle]
+pub extern "C" fn lower_el_irq_handler() -> u64 {
+    timer::handle_irq();
+    let limit = WATCHDOG_LIMIT.load(core::sync::atomic::Ordering::Acquire);
+    if timer::ticks() >= limit { 3 } else { 0 }
+}
+
+fn run_watchdog_test(uart: &mut Uart) {
+    let Some(code_pa) = frame::allocate() else { return; };
+    let Some(stack_pa) = frame::allocate() else { let _ = frame::free(code_pa); return; };
+    if !mmu::map_page(code_pa, code_pa, true, false)
+        || !mmu::map_page(stack_pa, stack_pa, true, false)
+    { return; }
+    unsafe {
+        core::ptr::write_bytes(code_pa as *mut u8, 0, 4096);
+        core::ptr::write_volatile(code_pa as *mut u32, 0x1400_0000); // b . (infinite loop)
+        core::arch::asm!("dc cvau, {p}", "dsb ish", "ic ivau, {p}", "dsb ish", "isb", p = in(reg) code_pa, options(nostack, preserves_flags));
+    }
+    let _ = mmu::map_user_page(code_pa, code_pa, false, true);
+    let _ = mmu::map_user_page(stack_pa, stack_pa, true, false);
+    timer::init(10);
+    WATCHDOG_LIMIT.store(3, core::sync::atomic::Ordering::Release);
+    let res = unsafe { run_el0_sandbox(code_pa, stack_pa + 4096) };
+    WATCHDOG_LIMIT.store(u64::MAX, core::sync::atomic::Ordering::Release);
+    let t = timer::ticks();
+    uart.write_str("EL0 watchdog test: preempted after ");
+    uart.write_dec(t as usize);
+    uart.write_str(" ticks\n");
+    if res == 3 && t >= 3 {
+        uart.write_str("EL0 AI watchdog isolation: passed\n");
+    } else {
+        uart.write_str("EL0 AI watchdog isolation: failed\n");
+    }
+    let _ = mmu::unmap_page(code_pa);
+    let _ = mmu::unmap_page(stack_pa);
+    let _ = frame::free(stack_pa);
+    let _ = frame::free(code_pa);
 }
