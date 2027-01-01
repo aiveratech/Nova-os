@@ -26,6 +26,9 @@ jobs:
       - name: Test FDT parser on host
         run: rustc --edition=2021 --test tests/fdt_parser.rs -o /tmp/fdt_parser_tests && /tmp/fdt_parser_tests
 
+      - name: Test scheduler and IPC on host
+        run: rustc --edition=2021 --test tests/scheduler.rs -o /tmp/scheduler_tests && /tmp/scheduler_tests
+
       - name: Build kernel
         run: cargo build --release
 
@@ -100,6 +103,10 @@ jobs:
           grep -q "Slab slot reuse: passed" boot.log
           grep -q "EL0 ok" boot.log
           grep -q "EL0 sandbox syscall write/exit: passed" boot.log
+          grep -q "EL0 scheduler: round-robin yield passed" boot.log
+          grep -q "EL0 IPC: blocked receive and wakeup passed" boot.log
+          grep -q "EL0 IPC: capability denial passed" boot.log
+          grep -q "EL0 IPC: mailbox capacity enforced" boot.log
           grep -q "EL0 fault isolation test: trapped (EC=0x24)" boot.log
           grep -q "EL0 AI inference: class=2 score=327 (expected: class=2 score=327)" boot.log
           grep -q "EL0 AI sandbox inference: passed" boot.log

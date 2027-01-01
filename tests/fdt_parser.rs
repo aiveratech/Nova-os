@@ -76,8 +76,12 @@ fn synthetic_tree() -> Vec<u8> {
 fn accepts_three_cell_pci_and_reg_before_device_type() {
     let blob = synthetic_tree();
     let info = unsafe { fdt::inspect(blob.as_ptr() as usize) }.expect("synthetic FDT should parse");
+    assert_eq!(info.total_size, blob.len());
+    assert_eq!(info.version, 17);
     assert_eq!(info.memory_nodes, 1);
     assert_eq!(info.memory_range_count, 1);
+    assert_eq!(info.memory_ranges[0].base, 0x4000_0000);
+    assert_eq!(info.memory_ranges[0].size, 0x2000_0000);
     assert_eq!(info.memory_base, 0x4000_0000);
     assert_eq!(info.memory_size, 0x2000_0000);
 }
