@@ -6,6 +6,8 @@ mod frame;
 mod heap;
 mod mmu;
 mod syscall;
+mod scheduler;
+mod scheduler_demo;
 mod ai_sandbox;
 mod timer;
 unsafe extern "C" { static __stack_top: u8; }
@@ -380,6 +382,7 @@ pub extern "C" fn rust_main() -> ! {
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
     run_el0_isolation_tests(&mut uart);
     ai_sandbox::run_demo(&mut uart);
+    scheduler_demo::run(&mut uart);
     run_timer_test(&mut uart);
     run_watchdog_test(&mut uart);
                         } else {
