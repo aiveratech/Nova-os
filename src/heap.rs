@@ -169,7 +169,7 @@ pub fn allocate_pages(count: usize) -> *mut u8 {
             mapped -= 1;
             let va = base + (first + mapped) * PAGE_SIZE;
             let frame = unsafe { PAGE_FRAMES[first + mapped] };
-            let _ = crate::mmu::map_page(va as u64, va as u64, true, true);
+            let _ = crate::mmu::unmap_page(va as u64);
             let _ = crate::frame::free(frame);
             unsafe {
                 PAGE_FRAMES[first + mapped] = 0;
@@ -206,7 +206,7 @@ pub fn free_pages(pointer: *mut u8, count: usize) -> bool {
     while remapped < count {
         let index = first + remapped;
         let va = base + index * PAGE_SIZE;
-        if !crate::mmu::map_page(va as u64, va as u64, true, true) {
+        if !crate::mmu::unmap_page(va as u64) {
             // Restore every mapping already changed; ownership remains untouched.
             while remapped > 0 {
                 remapped -= 1;
@@ -267,7 +267,7 @@ fn slab_class(size: usize, align: usize) -> Option<(usize, usize)> {
     let need = core::cmp::max(size, align);
     SLAB_CLASSES.iter().enumerate().find(|(_, class)| **class >= need).map(|(i, class)| (i, *class))
 }
-fn allocate_small(class_index: usize, class_size: usize) -> *mut u8 {
+fn allocate_small(_class_index: usize, class_size: usize) -> *mut u8 {
     let _guard = lock_global();
     let mut free_slot = None;
     let mut free_meta = None;

@@ -47,8 +47,6 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     let ram_l2 = core::ptr::addr_of_mut!(RAM_L2.0) as *mut u64;
     let l3_pool = core::ptr::addr_of_mut!(L3_POOL) as *mut Table;
     let l3_used = core::ptr::addr_of_mut!(L3_USED) as *mut bool;
-    core::ptr::write_volatile(core::ptr::addr_of_mut!(RAM_BASE), ram_base);
-    core::ptr::write_volatile(core::ptr::addr_of_mut!(RAM_END), ram_base.saturating_add(ram_size));
 
     for i in 0..ENTRIES {
         core::ptr::write_volatile(l1.add(i), 0);
@@ -91,6 +89,8 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     if ram_blocks > ENTRIES {
         return false;
     }
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(RAM_BASE), ram_base);
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(RAM_END), ram_end);
     for i in 0..ram_blocks {
         let address = ram_base + (i as u64) * BLOCK_SIZE;
         let descriptor = (address & 0x0000_ffff_ffe0_0000)
@@ -211,7 +211,15 @@ unsafe fn l3_table_for(virtual_address: u64) -> Option<*mut u64> {
         core::ptr::write_volatile(table.add(page), (physical & 0x0000_ffff_ffff_f000) | attributes | TABLE_DESC);
     }
     core::ptr::write_volatile(used.add(index), true);
+    core::arch::asm!("dsb ishst", options(nostack, preserves_flags));
     core::ptr::write_volatile(l2.add(l2_index), (table as u64 & 0x0000_ffff_ffff_f000) | TABLE_DESC);
+    core::arch::asm!(
+        "dsb ishst",
+        "tlbi alle1is",
+        "dsb ish",
+        "isb",
+        options(nostack, preserves_flags)
+    );
     Some(table)
 }
 
