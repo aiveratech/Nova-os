@@ -98,3 +98,6 @@ jobs:
           grep -q "GlobalAlloc deallocation/reuse: passed" boot.log
           grep -q "Slab small-object packing: passed" boot.log
           grep -q "Slab slot reuse: passed" boot.log
+          grep -q "EL0 ok" boot.log
+          grep -q "EL0 sandbox syscall write/exit: passed" boot.log
+          grep -q "EL0 fault isolation test: trapped (EC=0x24)" boot.log

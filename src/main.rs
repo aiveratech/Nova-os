@@ -5,6 +5,7 @@ mod fdt;
 mod frame;
 mod heap;
 mod mmu;
+mod syscall;
 unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
@@ -375,6 +376,7 @@ pub extern "C" fn rust_main() -> ! {
                                 uart.write_str("Dynamic page-backed heap: failed\n");
                             }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
+    run_el0_isolation_tests(&mut uart);
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
@@ -406,4 +408,111 @@ pub extern "C" fn exception_rust_handler(esr: u64, far: u64, elr: u64) -> ! {
 fn panic(_info: &PanicInfo) -> ! {
     let mut uart = Uart; uart.write_str("\nNOVA OS PANIC\n");
     loop { unsafe { core::arch::asm!("wfe", options(nomem, nostack)); } }
+}
+
+pub fn write_uart_bytes(bytes: &[u8]) {
+    let mut uart = Uart;
+    for &b in bytes {
+        uart.write_byte(b);
+    }
+}
+
+extern "C" {
+    fn run_el0_sandbox(entry: u64, user_sp: u64) -> u64;
+}
+
+fn run_el0_isolation_tests(uart: &mut Uart) {
+    let Some(code_pa) = frame::allocate() else {
+        uart.write_str("EL0 sandbox: frame alloc failed\n");
+        return;
+    };
+    let Some(stack_pa) = frame::allocate() else {
+        let _ = frame::free(code_pa);
+        uart.write_str("EL0 sandbox: stack alloc failed\n");
+        return;
+    };
+
+    // Test 1: EL0 stub that calls SYS_WRITE("EL0 ok\n") then SYS_EXIT(42)
+    let stub: [u32; 7] = [
+        0x1000_00E0, // adr x0, #28 ("EL0 ok\n")
+        0xD280_00E1, // movz x1, #7
+        0xD280_0028, // movz x8, #1 (SYS_WRITE)
+        0xD400_0001, // svc #0
+        0xD280_0540, // movz x0, #42
+        0xD280_0048, // movz x8, #2 (SYS_EXIT)
+        0xD400_0001, // svc #0
+    ];
+    let msg = b"EL0 ok\n";
+
+    unsafe {
+        let code_ptr = code_pa as *mut u8;
+        core::ptr::write_bytes(code_ptr, 0, 4096);
+        for (i, &insn) in stub.iter().enumerate() {
+            core::ptr::write_volatile((code_ptr as *mut u32).add(i), insn);
+        }
+        core::ptr::copy_nonoverlapping(msg.as_ptr(), code_ptr.add(28), msg.len());
+        core::arch::asm!(
+            "dc cvau, {p}",
+            "dsb ish",
+            "ic ivau, {p}",
+            "dsb ish",
+            "isb",
+            p = in(reg) code_pa,
+            options(nostack, preserves_flags)
+        );
+    }
+
+    let ok_code = mmu::map_user_page(code_pa, code_pa, false, true);
+    let ok_stack = mmu::map_user_page(stack_pa, stack_pa, true, false);
+    if !ok_code || !ok_stack {
+        uart.write_str("EL0 sandbox: map_user_page failed\n");
+        return;
+    }
+
+    syscall::set_user_window(code_pa, code_pa + 4096);
+    let user_sp = stack_pa + 4096;
+    let res1 = unsafe { run_el0_sandbox(code_pa, user_sp) };
+    if res1 == syscall::RESULT_EXIT && syscall::last_exit_code() == 42 {
+        uart.write_str("EL0 sandbox syscall write/exit: passed\n");
+    } else {
+        uart.write_str("EL0 sandbox syscall write/exit: failed\n");
+    }
+
+    // Test 2: EL0 stub that tries to read kernel-only UART MMIO (0x0900_0000) -> Data Abort (EC=0x24)
+    let _ = mmu::map_page(code_pa, code_pa, true, true);
+    let fault_stub: [u32; 2] = [
+        0xD2A1_2000, // movz x0, #0x0900, lsl #16 (UART base, EL1-only)
+        0xF940_0001, // ldr x1, [x0]
+    ];
+    unsafe {
+        let code_ptr = code_pa as *mut u32;
+        for (i, &insn) in fault_stub.iter().enumerate() {
+            core::ptr::write_volatile(code_ptr.add(i), insn);
+        }
+        core::arch::asm!(
+            "dc cvau, {p}",
+            "dsb ish",
+            "ic ivau, {p}",
+            "dsb ish",
+            "isb",
+            p = in(reg) code_pa,
+            options(nostack, preserves_flags)
+        );
+    }
+    let _ = mmu::map_user_page(code_pa, code_pa, false, true);
+    let res2 = unsafe { run_el0_sandbox(code_pa, user_sp) };
+    let (esr, _far, _elr) = syscall::last_fault();
+    let ec = (esr >> 26) & 0x3f;
+    if res2 == syscall::RESULT_FAULT && ec == 0x24 {
+        uart.write_str("EL0 fault isolation test: trapped (EC=0x24)\n");
+    } else {
+        uart.write_str("EL0 fault isolation test: failed (EC=0x");
+        uart.write_hex(ec);
+        uart.write_str(")\n");
+    }
+
+    let _ = mmu::unmap_page(code_pa);
+    let _ = mmu::unmap_page(stack_pa);
+    let _ = frame::free(code_pa);
+    let _ = frame::free(stack_pa);
 }
