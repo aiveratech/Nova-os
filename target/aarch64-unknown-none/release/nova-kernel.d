@@ -1,0 +1,1 @@
+/workspaces/Nova-os/target/aarch64-unknown-none/release/nova-kernel: /workspaces/Nova-os/src/boot.S /workspaces/Nova-os/src/fdt.rs /workspaces/Nova-os/src/frame.rs /workspaces/Nova-os/src/heap.rs /workspaces/Nova-os/src/main.rs /workspaces/Nova-os/src/mmu.rs
