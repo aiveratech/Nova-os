@@ -11,6 +11,7 @@ mod scheduler_demo;
 mod ai_sandbox;
 mod timer;
 mod asid;
+mod crypto;
 mod model;
 mod platform;
 unsafe extern "C" { static __stack_top: u8; }
@@ -450,6 +451,13 @@ pub extern "C" fn rust_main() -> ! {
         uart.write_str("Milestone 14 platform layer (QEMU/RPi4/RPi5): passed\n");
     } else {
         uart.write_str("Milestone 14 platform layer (QEMU/RPi4/RPi5): failed\n");
+    }
+    let crypto_self_test_passed = crypto::run_self_test();
+    let model_integrity_passed = model::run_digest_self_test();
+    if crypto_self_test_passed && model_integrity_passed {
+        uart.write_str("Milestone 16 SHA-256 model integrity: passed\n");
+    } else {
+        uart.write_str("Milestone 16 SHA-256 model integrity: failed\n");
     }
                         } else {
                             uart.write_str("MMU address translation: failed\n");

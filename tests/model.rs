@@ -1,3 +1,5 @@
+#[path = "../src/crypto.rs"]
+mod crypto;
 #[path = "../src/model.rs"]
 mod model;
 

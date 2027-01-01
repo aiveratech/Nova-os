@@ -15,6 +15,7 @@ pub enum ModelError {
     DimOutOfBounds,
     LengthMismatch,
     BadChecksum,
+    UntrustedDigest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +68,31 @@ fn build_self_test_model() -> [u8; HEADER_LEN + 34] {
 
 pub fn infer_demo(input: &[i8; 4]) -> Result<(usize, i32), ModelError> {
     NmodModel::parse(&build_self_test_model())?.infer(input)
+}
+
+pub fn verify_digest<'a>(raw: &'a [u8], expected: &[u8; 32]) -> Result<NmodModel<'a>, ModelError> {
+    let actual = crate::crypto::sha256(raw);
+    if !crate::crypto::constant_time_eq(&actual, expected) {
+        return Err(ModelError::UntrustedDigest);
+    }
+    NmodModel::parse(raw)
+}
+
+pub fn run_digest_self_test() -> bool {
+    const SELF_TEST_DIGEST: [u8; 32] = [
+        0x1d, 0x2a, 0x99, 0x5b, 0x89, 0xeb, 0xde, 0xec, 0x81, 0x3d, 0xe9, 0x12, 0x6e, 0xff, 0x7f,
+        0xf3, 0x97, 0x84, 0x9e, 0x19, 0xee, 0x14, 0x01, 0xe0, 0x0a, 0xae, 0x59, 0x10, 0x0c, 0xf2,
+        0x38, 0xe5,
+    ];
+    let mut raw = build_self_test_model();
+    if verify_digest(&raw, &SELF_TEST_DIGEST).is_err() {
+        return false;
+    }
+    raw[raw.len() - 1] ^= 1;
+    matches!(
+        verify_digest(&raw, &SELF_TEST_DIGEST),
+        Err(ModelError::UntrustedDigest)
+    )
 }
 
 fn u16_le(buf: &[u8], off: usize) -> u16 {
