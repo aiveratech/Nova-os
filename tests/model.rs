@@ -46,6 +46,14 @@ fn self_test_checks_inference_and_checksum() {
 }
 
 #[test]
+fn demo_inference_uses_the_supplied_int8_input() {
+    assert_eq!(model::infer_demo(&[10, 20, -5, 15]), Ok((1, 65)));
+    assert_eq!(model::infer_demo(&[5, 5, 20, 0]), Ok((2, 61)));
+    assert_eq!(model::infer_demo(&[-10, 2, 40, 1]), Ok((2, 121)));
+    assert_eq!(model::infer_demo(&[-128, 127, -128, 127]), Ok((1, 5)));
+}
+
+#[test]
 fn rejects_corrupt_and_invalid_models() {
     let mut bad_magic = build_valid_model();
     bad_magic[0] = b'X';

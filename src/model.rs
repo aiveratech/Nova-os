@@ -43,6 +43,32 @@ pub fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
+fn build_self_test_model() -> [u8; HEADER_LEN + 34] {
+    let mut raw = [0u8; HEADER_LEN + 34];
+    raw[0..4].copy_from_slice(&MAGIC);
+    raw[4..6].copy_from_slice(&VERSION.to_le_bytes());
+    raw[6] = QUANT_INT8;
+    raw[8..10].copy_from_slice(&4u16.to_le_bytes());
+    raw[10..12].copy_from_slice(&2u16.to_le_bytes());
+    raw[12..14].copy_from_slice(&3u16.to_le_bytes());
+    raw[14..18].copy_from_slice(&34u32.to_le_bytes());
+
+    let payload = &mut raw[HEADER_LEN..];
+    payload[0..8].copy_from_slice(&[1, 1, 0, 0, 0, 0, 1, 0]);
+    payload[8..16].copy_from_slice(&[0; 8]);
+    payload[16..22].copy_from_slice(&[1, 0, 2, 1, 0, 3]);
+    payload[22..26].copy_from_slice(&0i32.to_le_bytes());
+    payload[26..30].copy_from_slice(&5i32.to_le_bytes());
+    payload[30..34].copy_from_slice(&1i32.to_le_bytes());
+    let checksum = crc32(payload);
+    raw[18..22].copy_from_slice(&checksum.to_le_bytes());
+    raw
+}
+
+pub fn infer_demo(input: &[i8; 4]) -> Result<(usize, i32), ModelError> {
+    NmodModel::parse(&build_self_test_model())?.infer(input)
+}
+
 fn u16_le(buf: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([buf[off], buf[off + 1]])
 }
@@ -133,28 +159,7 @@ impl<'a> NmodModel<'a> {
 }
 
 pub fn run_self_test() -> bool {
-    const PAYLOAD_LEN: usize = 34;
-    let mut raw = [0u8; HEADER_LEN + PAYLOAD_LEN];
-
-    raw[0..4].copy_from_slice(&MAGIC);
-    raw[4..6].copy_from_slice(&VERSION.to_le_bytes());
-    raw[6] = QUANT_INT8;
-    raw[8..10].copy_from_slice(&4u16.to_le_bytes());
-    raw[10..12].copy_from_slice(&2u16.to_le_bytes());
-    raw[12..14].copy_from_slice(&3u16.to_le_bytes());
-    raw[14..18].copy_from_slice(&(PAYLOAD_LEN as u32).to_le_bytes());
-
-    let payload = &mut raw[HEADER_LEN..];
-    payload[0..8].copy_from_slice(&[1, 1, 0, 0, 0, 0, 1, 0]);
-    payload[8..16].copy_from_slice(&[0; 8]);
-    payload[16..22].copy_from_slice(&[1, 0, 2, 1, 0, 3]);
-    payload[22..26].copy_from_slice(&0i32.to_le_bytes());
-    payload[26..30].copy_from_slice(&5i32.to_le_bytes());
-    payload[30..34].copy_from_slice(&1i32.to_le_bytes());
-
-    let checksum = crc32(payload);
-    raw[18..22].copy_from_slice(&checksum.to_le_bytes());
-
+    let mut raw = build_self_test_model();
     let inference_passed = match NmodModel::parse(&raw) {
         Ok(model) => model.infer(&[10, 20, -5, 15]) == Ok((1, 65)),
         Err(_) => false,
@@ -163,6 +168,6 @@ pub fn run_self_test() -> bool {
         return false;
     }
 
-    raw[HEADER_LEN + PAYLOAD_LEN - 1] ^= 1;
+    raw[raw.len() - 1] ^= 1;
     matches!(NmodModel::parse(&raw), Err(ModelError::BadChecksum))
 }
