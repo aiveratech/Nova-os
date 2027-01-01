@@ -29,6 +29,9 @@ jobs:
       - name: Test scheduler and IPC on host
         run: rustc --edition=2021 --test tests/scheduler.rs -o /tmp/scheduler_tests && /tmp/scheduler_tests
 
+      - name: Test NMOD model loader on host
+        run: rustc --edition=2021 --test tests/model.rs -o /tmp/model_tests && /tmp/model_tests
+
       - name: Build kernel
         run: cargo build --release
 
@@ -117,3 +120,4 @@ jobs:
           grep -q "ASID isolation: task A secret intact" boot.log
           grep -q "Milestone 11 ASID address spaces: passed" boot.log
           grep -q "Milestone 12 ASID-switched scheduler: passed" boot.log
+          grep -Fq "Milestone 13 .nmod loader & 2-layer MLP: passed" boot.log
