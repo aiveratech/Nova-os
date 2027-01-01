@@ -142,7 +142,7 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
 
 
 /// Resolve a virtual address through the active bootstrap tables.
-/// The current mapper uses 2 MiB L2 block descriptors only.
+/// Supports 2 MiB L2 block descriptors and dynamically split 4 KiB L3 pages.
 pub fn translate(virtual_address: u64) -> Option<u64> {
     let _guard = lock_mmu();
     let l1_index = ((virtual_address >> 30) & 0x1ff) as usize;

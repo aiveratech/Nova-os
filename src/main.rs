@@ -98,11 +98,11 @@ pub extern "C" fn rust_main() -> ! {
                     }
                 }
                 if reserved_exclusion_ok {
-                    uart.write_str("Reserved memory frame exclusion: passed\\n");
+                    uart.write_str("Reserved memory frame exclusion: passed\n");
                 } else {
-                    uart.write_str("Reserved memory frame exclusion: failed\\n");
+                    uart.write_str("Reserved memory frame exclusion: failed\n");
                 }
-                uart.write_str("Frame size: 4096 bytes\\nAvailable frames: ");
+                uart.write_str("Frame size: 4096 bytes\nAvailable frames: ");
                 uart.write_dec(frame::available_frames() as usize);
                 uart.write_str("\n");
                 let mut first_allocated_frame = None;
