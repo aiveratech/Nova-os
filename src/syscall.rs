@@ -2,6 +2,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 pub const SYS_WRITE: u64 = 1;
 pub const SYS_EXIT: u64 = 2;
+pub const SYS_REPORT_RESULT: u64 = 3;
+pub const SYS_GET_INPUT: u64 = 4;
 
 pub const RESULT_EXIT: u64 = 1;
 pub const RESULT_FAULT: u64 = 2;
@@ -12,6 +14,9 @@ static USER_BASE: AtomicU64 = AtomicU64::new(0);
 static USER_END: AtomicU64 = AtomicU64::new(0);
 
 static LAST_EXIT_CODE: AtomicU64 = AtomicU64::new(0);
+static AI_DATA_PTR: AtomicU64 = AtomicU64::new(0);
+static LAST_AI_CLASS: AtomicU64 = AtomicU64::new(u64::MAX);
+static LAST_AI_SCORE: AtomicU64 = AtomicU64::new(0);
 static LAST_FAULT_ESR: AtomicU64 = AtomicU64::new(0);
 static LAST_FAULT_FAR: AtomicU64 = AtomicU64::new(0);
 static LAST_FAULT_ELR: AtomicU64 = AtomicU64::new(0);
@@ -29,6 +34,17 @@ pub struct TrapFrame {
 pub fn set_user_window(base: u64, end: u64) {
     USER_BASE.store(base, Ordering::Release);
     USER_END.store(end, Ordering::Release);
+}
+
+pub fn set_ai_data_ptr(ptr: u64) {
+    AI_DATA_PTR.store(ptr, Ordering::Release);
+}
+
+pub fn last_ai_result() -> (u64, i64) {
+    (
+        LAST_AI_CLASS.load(Ordering::Acquire),
+        LAST_AI_SCORE.load(Ordering::Acquire) as i64,
+    )
 }
 
 pub fn last_exit_code() -> u64 {
@@ -73,6 +89,16 @@ pub extern "C" fn lower_el_sync_handler(frame: &mut TrapFrame) -> u64 {
             SYS_EXIT => {
                 LAST_EXIT_CODE.store(frame.x[0], Ordering::Release);
                 return RESULT_EXIT;
+            }
+            SYS_REPORT_RESULT => {
+                LAST_AI_CLASS.store(frame.x[0], Ordering::Release);
+                LAST_AI_SCORE.store(frame.x[1], Ordering::Release);
+                frame.x[0] = 0;
+                return 0;
+            }
+            SYS_GET_INPUT => {
+                frame.x[0] = AI_DATA_PTR.load(Ordering::Acquire);
+                return 0;
             }
             _ => {
                 frame.x[0] = u64::MAX;

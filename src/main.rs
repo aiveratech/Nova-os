@@ -6,6 +6,7 @@ mod frame;
 mod heap;
 mod mmu;
 mod syscall;
+mod ai_sandbox;
 unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
@@ -377,6 +378,7 @@ pub extern "C" fn rust_main() -> ! {
                             }
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
     run_el0_isolation_tests(&mut uart);
+    ai_sandbox::run_demo(&mut uart);
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
