@@ -47,6 +47,45 @@ impl Uart {
         while value > 0 { digits[len] = b'0' + (value % 10) as u8; value /= 10; len += 1; }
         while len > 0 { len -= 1; self.write_byte(digits[len]); }
     }
+    fn write_i32(&mut self, value: i32) {
+        if value < 0 { self.write_byte(b'-'); }
+        self.write_dec(value.unsigned_abs() as usize);
+    }
+}
+
+const NMIN_INPUT_ADDR: u64 = 0x43F0_0000;
+
+fn read_nmin_input(info: &fdt::Info, dtb_ptr: usize, kernel_reserved_end: u64) -> Option<[i8; 4]> {
+    let input_end = NMIN_INPUT_ADDR.checked_add(8)?;
+    let in_ram = info.memory_ranges[..info.memory_range_count].iter().any(|region| {
+        region.base.checked_add(region.size)
+            .is_some_and(|region_end| NMIN_INPUT_ADDR >= region.base && input_end <= region_end)
+    });
+    if !in_ram {
+        return None;
+    }
+
+    let overlaps = |base: u64, size: u64| {
+        base.checked_add(size)
+            .map(|end| NMIN_INPUT_ADDR < end && base < input_end)
+            .unwrap_or(true)
+    };
+    if overlaps(0, kernel_reserved_end)
+        || overlaps(dtb_ptr as u64, info.total_size as u64)
+        || info.reserved_ranges[..info.reserved_range_count]
+            .iter()
+            .any(|region| overlaps(region.base, region.size))
+    {
+        return None;
+    }
+
+    let bytes: [u8; 8] = unsafe {
+        core::array::from_fn(|offset| read_volatile((NMIN_INPUT_ADDR as *const u8).add(offset)))
+    };
+    if bytes[0..4] != *b"NMIN" {
+        return None;
+    }
+    Some([bytes[4] as i8, bytes[5] as i8, bytes[6] as i8, bytes[7] as i8])
 }
 #[no_mangle]
 pub extern "C" fn rust_main() -> ! {
@@ -70,6 +109,7 @@ pub extern "C" fn rust_main() -> ! {
             uart.write_str("\nRAM size: "); uart.write_hex(info.memory_size);
             uart.write_str(" bytes\n");
             let kernel_reserved_end = core::ptr::addr_of!(__stack_top) as u64;
+            let nmin_input = read_nmin_input(&info, dtb_ptr, kernel_reserved_end);
             const PAGED_HEAP_SIZE: u64 = 16 * 1024 * 1024;
             let heap_window = if info.memory_size > PAGED_HEAP_SIZE {
                 Some(fdt::Region { base: info.memory_base + info.memory_size - PAGED_HEAP_SIZE, size: PAGED_HEAP_SIZE })
@@ -393,6 +433,18 @@ pub extern "C" fn rust_main() -> ! {
         uart.write_str("Milestone 13 .nmod loader & 2-layer MLP: passed\n");
     } else {
         uart.write_str("Milestone 13 .nmod loader & 2-layer MLP: failed\n");
+    }
+    if let Some(input) = nmin_input {
+        match model::infer_demo(&input) {
+            Ok((class, score)) => {
+                uart.write_str("NMIN inference: class=");
+                uart.write_dec(class);
+                uart.write_str(" score=");
+                uart.write_i32(score);
+                uart.write_str("\n");
+            }
+            Err(_) => uart.write_str("NMIN inference: failed\n"),
+        }
     }
     if platform::run_self_test() {
         uart.write_str("Milestone 14 platform layer (QEMU/RPi4/RPi5): passed\n");
