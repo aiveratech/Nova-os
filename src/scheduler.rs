@@ -204,8 +204,12 @@ unsafe fn dispatch_next(frame: &mut TrapFrame) -> bool {
         if (*task).state == RUNNABLE {
             CURRENT_TASK = candidate;
             *frame = (*task).frame;
+            #[cfg(target_arch = "aarch64")]
+            crate::asid::switch_to_slot(candidate);
             return true;
         }
     }
+    #[cfg(target_arch = "aarch64")]
+    crate::asid::switch_to_kernel();
     false
 }

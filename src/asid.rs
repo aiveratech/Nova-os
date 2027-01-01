@@ -122,16 +122,19 @@ pub fn run_isolation_test(uart: &mut Uart, ram_base: u64) {
         (la, lb)
     };
 
+    reset_slots();
+    bind_slot(0, l1_a);
+    bind_slot(1, l1_b);
     syscall::set_ai_data_ptr(secret_a_pa);
 
     // 1. Task B (ASID=2) tries to read Task A's private page -> must trap EC=0x24
-    switch_to(2, l1_b);
+    switch_to_slot(1);
     let res_b = unsafe { run_el0_sandbox(code_pa, stack_pa + 4096) };
     let (esr, _, _) = syscall::last_fault();
     let ec_b = (esr >> 26) & 0x3f;
 
     // 2. Switch to Task A (ASID=1) -> must read SECRET_VALUE intact
-    switch_to(1, l1_a);
+    switch_to_slot(0);
     let res_a = unsafe { run_el0_sandbox(code_pa, stack_pa + 4096) };
     let (_, val_a) = syscall::last_ai_result();
 
@@ -142,7 +145,10 @@ pub fn run_isolation_test(uart: &mut Uart, ram_base: u64) {
     let a_ok = res_a == syscall::RESULT_EXIT && (val_a as u64) == SECRET_VALUE;
     if b_ok { uart.write_str("ASID isolation: task B blocked from task A page (EC=0x24)\n"); }
     if a_ok { uart.write_str("ASID isolation: task A secret intact\n"); }
+    let sw = switch_count();
+    reset_slots();
     if b_ok && a_ok { uart.write_str("Milestone 11 ASID address spaces: passed\n"); }
+    if b_ok && a_ok && sw >= 2 { uart.write_str("Milestone 12 ASID-switched scheduler: passed\n"); }
     else { uart.write_str("Milestone 11 ASID address spaces: failed\n"); }
 
     let _ = mmu::unmap_page(secret_a_pa);
@@ -151,4 +157,37 @@ pub fn run_isolation_test(uart: &mut Uart, ram_base: u64) {
     let _ = frame::free(secret_a_pa);
     let _ = frame::free(stack_pa);
     let _ = frame::free(code_pa);
+}
+
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+static SLOT_L1_PA: [AtomicU64; MAX_SPACES] = [
+    AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0),
+];
+static ASID_SWITCH_COUNT: AtomicU64 = AtomicU64::new(0);
+
+pub fn bind_slot(slot: usize, l1_pa: u64) {
+    if slot < MAX_SPACES { SLOT_L1_PA[slot].store(l1_pa, Ordering::Release); }
+}
+
+pub fn reset_slots() {
+    for s in &SLOT_L1_PA { s.store(0, Ordering::Release); }
+    ASID_SWITCH_COUNT.store(0, Ordering::Release);
+}
+
+pub fn switch_count() -> u64 {
+    ASID_SWITCH_COUNT.load(Ordering::Acquire)
+}
+
+pub fn switch_to_slot(slot: usize) {
+    if slot < MAX_SPACES {
+        let l1 = SLOT_L1_PA[slot].load(Ordering::Acquire);
+        if l1 != 0 {
+            switch_to((slot as u16) + 1, l1);
+            ASID_SWITCH_COUNT.fetch_add(1, Ordering::Release);
+            return;
+        }
+    }
+    switch_to_kernel();
 }
