@@ -1,42 +1,60 @@
-# NOVA OS
+# Nova-os
 
-AI-centered mobile operating-system research project. The kernel is a freestanding AArch64 Rust/Assembly prototype.
+**Nova-os** is a memory-safe, freestanding **AArch64 Rust/Assembly microkernel** built for **isolated AI agents and deterministic on-device inference**.
 
-> Status: experimental kernel bootstrap. This is not a phone-ready operating system.
+Rather than competing with full smartphone ecosystems (Android/iOS), Nova-os focuses on a minimal, auditable kernel core that boots quickly on ARM64 hardware and virtualized environments—giving AI runtimes and autonomous agents hardware-enforced isolation without the bloat or memory-safety risks of legacy C kernels.
 
-## Current milestone
-- AArch64 Rust kernel entry point and stack setup
-- PL011 UART serial output on QEMU `virt`
-- EL1 exception vector table (2 KiB aligned)
-- Fatal exception diagnostics for ESR_EL1, FAR_EL1 and ELR_EL1
-- Bootloader DTB pointer capture and allocation-free FDT validation\n- QEMU CI passes its generated DTB through the standard -dtb boot option
-- GitHub Actions build and QEMU boot smoke test
+> **Status:** Early experimental kernel bootstrap (**Milestone 04 complete**). Run in QEMU only. Not production-ready and **do not flash** to consumer smartphones.
 
-## Build
-Install Rust stable, then:
+## Current Capabilities (Milestone 04 — Physical RAM Discovery)
 
-```sh
+- AArch64 Rust kernel entry point and early stack setup
+- PL011 UART serial console output on QEMU `virt`
+- 2 KiB-aligned EL1 exception vector table (`VBAR_EL1`)
+- Critical exception diagnostics (`ESR_EL1`, `FAR_EL1`, `ELR_EL1`)
+- Bootloader DTB pointer capture and allocation-free FDT validation
+- Bounded FDT traversal and physical RAM range parsing
+- Standard QEMU `-dtb` handoff in CI with GitHub Actions build and boot smoke tests
+
+## Architecture Overview
+
+| Path | Responsibility |
+| --- | --- |
+| `src/boot.S` | AArch64 entry point, early stack setup, and EL1 exception vectors |
+| `src/main.rs` | Kernel bootstrap, PL011 UART output, exception diagnostics, and DTB reporting |
+| `src/fdt.rs` | Bounds-checked, allocation-free FDT parser and RAM range discovery |
+| `linker.ld` | Physical kernel memory layout and section symbols |
+| `tests/` | Isolated host-side unit tests for FDT parsing |
+| `.github/workflows/kernel.yml` | CI build, host tests, and QEMU boot smoke test |
+
+## Build & Run (QEMU `virt`)
+
+```bash
 rustup target add aarch64-unknown-none
 cargo build --release
-qemu-system-aarch64 -machine virt -cpu cortex-a57 -m 512M -nographic -kernel target/aarch64-unknown-none/release/nova-kernel
+qemu-system-aarch64 \
+  -machine virt \
+  -cpu cortex-a57 \
+  -m 512M \
+  -nographic \
+  -kernel target/aarch64-unknown-none/release/nova-kernel
 ```
 
-Expected serial output includes:
-```
-NOVA OS
-Kernel: AArch64 Rust bootstrap
-Milestone 04: physical RAM discovery
-CPU exception level: EL1
-Exception vector base: VBAR_EL1\nFDT: valid\nMemory nodes: 1
-```
+## Target Platforms & Roadmap
 
-## Hardware warning
-This targets QEMU's generic ARM64 `virt` machine only. It is not compatible with the Redmi 14C yet. Do not flash this kernel to a phone. A physical device requires a device-specific boot chain, device tree, vendor drivers, power/clock setup, display, touch, storage and connectivity support.
+Primary targets are **QEMU `virt`** (CI/cloud ARM64 testing) and **open-documentation ARM64 SBCs** (e.g., Raspberry Pi class boards). Consumer phones with closed bootloaders/drivers (such as Redmi 14C) are explicitly out of scope for the current phase.
 
-## Layout
-- `src/boot.S`: AArch64 entry, stack setup and exception vectors
-- `src/main.rs`: Rust kernel, PL011 UART, exception diagnostics and DTB reporting\n- `src/fdt.rs`: bounds-checked FDT scanner and RAM range parser
-- `linker.ld`: kernel memory layout
-- `.github/workflows/kernel.yml`: CI build and boot check
+- [x] **Milestone 01–03:** Bare-metal AArch64 boot, PL011 UART, EL1 exception handling
+- [x] **Milestone 04:** DTB/FDT validation and physical RAM range discovery
+- [ ] **Milestone 05:** Physical frame allocator (4 KiB pages) and reserved-region tracking
+- [ ] **Milestone 06:** MMU activation, page tables, and kernel/user isolation
+- [ ] **Milestone 07:** Capability-based scheduler and minimal IPC
+- [ ] **Milestone 08:** First isolated AI runtime / quantized inference demo inside a sandbox
 
-The kernel currently has no process isolation, filesystem, networking, or production security model. Run it only in the intended emulator.
+## Security & Current Limitations
+
+Nova-os does **not** yet provide process isolation, a filesystem, networking, or a production security model. It is intended for research, CI testing, and architecture bring-up in emulation.
+
+## License
+
+Licensed under **Apache-2.0**. *(Add a `LICENSE` file to the repository root before accepting external contributions.)*
