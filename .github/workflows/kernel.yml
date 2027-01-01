@@ -103,3 +103,4 @@ jobs:
           grep -q "EL0 fault isolation test: trapped (EC=0x24)" boot.log
           grep -q "EL0 AI inference: class=2 score=327 (expected: class=2 score=327)" boot.log
           grep -q "EL0 AI sandbox inference: passed" boot.log
+          grep -q "Timer IRQ test: passed" boot.log

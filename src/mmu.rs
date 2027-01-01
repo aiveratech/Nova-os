@@ -86,6 +86,9 @@ pub unsafe fn enable(ram_base: u64, ram_size: u64) -> bool {
     let device_descriptor = (device_address & 0x0000_ffff_ffe0_0000)
         | BLOCK_DESC | (ATTR_DEVICE << 2) | ACCESS_FLAG;
     core::ptr::write_volatile(device_l2.add(device_index), device_descriptor);
+    let gic_index = ((0x0800_0000u64 >> 21) & 0x1ff) as usize;
+    let gic_desc = 0x0800_0000u64 | BLOCK_DESC | (ATTR_DEVICE << 2) | ACCESS_FLAG;
+    core::ptr::write_volatile(device_l2.add(gic_index), gic_desc);
 
     let ram_blocks = (ram_size / BLOCK_SIZE) as usize;
     if ram_blocks > ENTRIES {
