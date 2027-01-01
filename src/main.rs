@@ -7,6 +7,7 @@ mod heap;
 mod mmu;
 mod syscall;
 mod ai_sandbox;
+mod timer;
 unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
@@ -379,6 +380,7 @@ pub extern "C" fn rust_main() -> ! {
                             uart.write_str("MMU 4 KiB page mapping: passed\n");
     run_el0_isolation_tests(&mut uart);
     ai_sandbox::run_demo(&mut uart);
+    run_timer_test(&mut uart);
                         } else {
                             uart.write_str("MMU address translation: failed\n");
                             uart.write_str("MMU 4 KiB page mapping: failed\n");
@@ -517,4 +519,17 @@ fn run_el0_isolation_tests(uart: &mut Uart) {
     let _ = mmu::unmap_page(stack_pa);
     let _ = frame::free(code_pa);
     let _ = frame::free(stack_pa);
+}
+
+#[no_mangle]
+pub extern "C" fn el1_irq_handler() { timer::handle_irq(); }
+
+fn run_timer_test(uart: &mut Uart) {
+    timer::init(10);
+    unsafe { core::arch::asm!("msr daifclr, #2", options(nomem, nostack)); }
+    while timer::ticks() < 3 { unsafe { core::arch::asm!("wfe", options(nomem, nostack)); } }
+    unsafe { core::arch::asm!("msr daifset, #2", options(nomem, nostack)); }
+    uart.write_str("Timer IRQ ticks: ");
+    uart.write_dec(timer::ticks() as usize);
+    uart.write_str("\nTimer IRQ test: passed\n");
 }
