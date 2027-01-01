@@ -32,6 +32,9 @@ jobs:
       - name: Test NMOD model loader on host
         run: rustc --edition=2021 --test tests/model.rs -o /tmp/model_tests && /tmp/model_tests
 
+      - name: Test SHA-256 model integrity on host
+        run: rustc --edition=2021 --test tests/crypto.rs -o /tmp/crypto_tests && /tmp/crypto_tests
+
       - name: Test platform profiles on host
         run: rustc --edition=2021 --test tests/platform.rs -o /tmp/platform_tests && /tmp/platform_tests
 
@@ -125,3 +128,4 @@ jobs:
           grep -q "Milestone 12 ASID-switched scheduler: passed" boot.log
           grep -Fq "Milestone 13 .nmod loader & 2-layer MLP: passed" boot.log
           grep -Fq "Milestone 14 platform layer (QEMU/RPi4/RPi5): passed" boot.log
+          grep -Fq "Milestone 16 SHA-256 model integrity: passed" boot.log
