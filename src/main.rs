@@ -12,6 +12,7 @@ mod ai_sandbox;
 mod timer;
 mod asid;
 mod model;
+mod platform;
 unsafe extern "C" { static __stack_top: u8; }
 use core::arch::global_asm;
 use core::panic::PanicInfo;
@@ -392,6 +393,11 @@ pub extern "C" fn rust_main() -> ! {
         uart.write_str("Milestone 13 .nmod loader & 2-layer MLP: passed\n");
     } else {
         uart.write_str("Milestone 13 .nmod loader & 2-layer MLP: failed\n");
+    }
+    if platform::run_self_test() {
+        uart.write_str("Milestone 14 platform layer (QEMU/RPi4/RPi5): passed\n");
+    } else {
+        uart.write_str("Milestone 14 platform layer (QEMU/RPi4/RPi5): failed\n");
     }
                         } else {
                             uart.write_str("MMU address translation: failed\n");
