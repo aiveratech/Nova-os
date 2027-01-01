@@ -116,3 +116,4 @@ jobs:
           grep -q "ASID isolation: task B blocked from task A page (EC=0x24)" boot.log
           grep -q "ASID isolation: task A secret intact" boot.log
           grep -q "Milestone 11 ASID address spaces: passed" boot.log
+          grep -q "Milestone 12 ASID-switched scheduler: passed" boot.log
