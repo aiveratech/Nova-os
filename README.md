@@ -4,7 +4,7 @@
 
 Rather than competing with full smartphone ecosystems (Android/iOS), Nova-os focuses on a minimal, auditable kernel core that boots quickly on ARM64 hardware and virtualized environments—giving AI runtimes and autonomous agents hardware-enforced isolation without the bloat or memory-safety risks of legacy C kernels.
 
-> **Status:** Early experimental kernel bootstrap (**Milestone 08 complete**). Run in QEMU only. Not production-ready and **do not flash** to consumer smartphones.
+> **Status:** Early experimental kernel bootstrap (**Milestone 10 complete**). Run in QEMU only. Not production-ready and **do not flash** to consumer smartphones.
 
 ## Current Capabilities (Milestone 04 — Physical RAM Discovery)
 
