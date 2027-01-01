@@ -238,6 +238,33 @@ pub fn map_page(virtual_address: u64, physical_address: u64, writable: bool, exe
     true
 }
 
+
+/// Map a 4 KiB RAM virtual page for EL0 sandbox execution.
+/// PXN is always set so EL1 cannot execute user memory.
+pub fn map_user_page(virtual_address: u64, physical_address: u64, writable: bool, executable: bool) -> bool {
+    let _guard = lock_mmu();
+    if virtual_address % PAGE_SIZE != 0 || physical_address % PAGE_SIZE != 0
+        || virtual_address >= (1u64 << 39) || physical_address >= (1u64 << 40)
+    { return false; }
+    unsafe {
+        let ram_base = core::ptr::read_volatile(core::ptr::addr_of!(RAM_BASE));
+        let ram_end = core::ptr::read_volatile(core::ptr::addr_of!(RAM_END));
+        let Some(physical_end) = physical_address.checked_add(PAGE_SIZE) else { return false; };
+        if physical_address < ram_base || physical_end > ram_end { return false; }
+        let Some(table) = l3_table_for(virtual_address) else { return false; };
+        let index = ((virtual_address >> 12) & 0x1ff) as usize;
+        let mut descriptor = (physical_address & 0x0000_ffff_ffff_f000)
+            | 0b11 | (ATTR_NORMAL << 2) | ACCESS_FLAG | INNER_SHAREABLE
+            | (1 << 6)   // AP[1]=1: EL0 accessible
+            | (1 << 53); // PXN=1: EL1 execute-never
+        if !writable { descriptor |= 1 << 7; }      // AP[2]=1: read-only
+        if !executable { descriptor |= 1 << 54; }   // UXN=1: EL0 execute-never
+        core::ptr::write_volatile(table.add(index), descriptor);
+        invalidate_page(virtual_address);
+    }
+    true
+}
+
 /// Remove a 4 KiB RAM virtual mapping. The empty L3 table remains reserved for reuse.
 pub fn unmap_page(virtual_address: u64) -> bool {
     let _guard = lock_mmu();
