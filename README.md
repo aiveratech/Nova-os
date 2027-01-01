@@ -4,7 +4,7 @@
 
 Rather than competing with full smartphone ecosystems (Android/iOS), Nova-os focuses on a minimal, auditable kernel core that boots quickly on ARM64 hardware and virtualized environments—giving AI runtimes and autonomous agents hardware-enforced isolation without the bloat or memory-safety risks of legacy C kernels.
 
-> **Status:** Early experimental kernel bootstrap (**Milestone 04 complete**). Run in QEMU only. Not production-ready and **do not flash** to consumer smartphones.
+> **Status:** Early experimental kernel bootstrap (**Milestone 08 complete**). Run in QEMU only. Not production-ready and **do not flash** to consumer smartphones.
 
 ## Current Capabilities (Milestone 04 — Physical RAM Discovery)
 
@@ -46,10 +46,10 @@ Primary targets are **QEMU `virt`** (CI/cloud ARM64 testing) and **open-document
 
 - [x] **Milestone 01–03:** Bare-metal AArch64 boot, PL011 UART, EL1 exception handling
 - [x] **Milestone 04:** DTB/FDT validation and physical RAM range discovery
-- [ ] **Milestone 05:** Physical frame allocator (4 KiB pages) and reserved-region tracking
-- [ ] **Milestone 06:** MMU activation, page tables, and kernel/user isolation
-- [ ] **Milestone 07:** Capability-based scheduler and minimal IPC
-- [ ] **Milestone 08:** First isolated AI runtime / quantized inference demo inside a sandbox
+- [x] **Milestone 05:** Physical frame allocator (4 KiB pages) and reserved-region tracking
+- [x] **Milestone 06:** MMU activation, page tables, and kernel/user isolation
+- [x] **Milestone 07:** Capability-based scheduler and minimal IPC
+- [x] **Milestone 08:** First isolated AI runtime / quantized inference demo inside a sandbox
 
 ## Security & Current Limitations
 
@@ -57,4 +57,4 @@ Nova-os does **not** yet provide process isolation, a filesystem, networking, or
 
 ## License
 
-Licensed under **Apache-2.0**. *(Add a `LICENSE` file to the repository root before accepting external contributions.)*
+Licensed under **Apache-2.0**. *(See `LICENSE` for details.)*
