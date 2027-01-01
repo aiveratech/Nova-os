@@ -6,7 +6,7 @@ Rather than competing with full smartphone ecosystems (Android/iOS), Nova-os foc
 
 > **Status:** Early experimental kernel bootstrap (**Milestone 10 complete**). Run in QEMU only. Not production-ready and **do not flash** to consumer smartphones.
 
-## Current Capabilities (Milestone 04 — Physical RAM Discovery)
+## Current Capabilities (Milestone 10 — EL0 AI Sandbox, Timer IRQ & Watchdog)
 
 - AArch64 Rust kernel entry point and early stack setup
 - PL011 UART serial console output on QEMU `virt`
@@ -46,10 +46,13 @@ Primary targets are **QEMU `virt`** (CI/cloud ARM64 testing) and **open-document
 
 - [x] **Milestone 01–03:** Bare-metal AArch64 boot, PL011 UART, EL1 exception handling
 - [x] **Milestone 04:** DTB/FDT validation and physical RAM range discovery
-- [x] **Milestone 05:** Physical frame allocator (4 KiB pages) and reserved-region tracking
-- [x] **Milestone 06:** MMU activation, page tables, and kernel/user isolation
-- [x] **Milestone 07:** Capability-based scheduler and minimal IPC
-- [x] **Milestone 08:** First isolated AI runtime / quantized inference demo inside a sandbox
+- [x] **Milestone 05:** Physical frame allocator (4 KiB bitmap) and 3-tier kernel heap (`GlobalAlloc`)
+- [x] **Milestone 06:** EL1 stage-1 MMU (2 MiB L2 + dynamic 4 KiB L3 pool) and TLB invalidation
+- [x] **Milestone 07:** EL0 sandbox, `SVC` syscall gate, and trapped `EC=0x24` fault isolation
+- [x] **Milestone 08:** Isolated `int8` quantized AI classifier (`SAFE/WARN/BLOCK`) in EL0
+- [x] **Milestone 09:** GICv2 and ARM Generic Physical Timer (`PPI 30`) IRQ support
+- [x] **Milestone 10:** Preemptive EL0 AI sandbox watchdog (3-tick termination)
+- [ ] **Milestone 11:** Multi-sandbox scheduler, capability IPC, and per-task ASIDs
 
 ## Security & Current Limitations
 

@@ -7,7 +7,7 @@ test = false
 name = "nova-kernel"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "Apache-2.0"
 description = "NOVA OS experimental AArch64 kernel bootstrap"
 
 [profile.dev]
