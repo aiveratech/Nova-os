@@ -124,6 +124,7 @@ pub fn allocate_paged(size: usize, align: usize) -> *mut u8 {
     aligned_address as *mut u8
 }
 
+#[allow(dead_code)]
 pub const fn paged_capacity() -> usize { PAGED_HEAP_SIZE }
 pub fn paged_used() -> usize { PAGED_NEXT.load(Ordering::Acquire) }
 pub fn paged_mapped_pages() -> usize { PAGED_MAPPED.load(Ordering::Acquire) }
@@ -267,7 +268,7 @@ fn slab_class(size: usize, align: usize) -> Option<(usize, usize)> {
     let need = core::cmp::max(size, align);
     SLAB_CLASSES.iter().enumerate().find(|(_, class)| **class >= need).map(|(i, class)| (i, *class))
 }
-fn allocate_small(class_index: usize, class_size: usize) -> *mut u8 {
+fn allocate_small(_class_index: usize, class_size: usize) -> *mut u8 {
     let _guard = lock_global();
     let mut free_slot = None;
     let mut free_meta = None;
